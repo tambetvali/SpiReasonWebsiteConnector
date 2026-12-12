@@ -2,6 +2,13 @@
 // A provider without configured secrets is listed but disabled: the site stays whole
 // while keys are added with `wrangler secret put`.
 
+// CONNECTORS OFF (see LOGIN.md): every provider below refused to complete a sign-in from this site —
+// GitHub answers "redirect_uri" or "sign-in required", X refuses free apps, Google demands a phone,
+// and in an embedded frame the round trip is unusable. The code stays, wired and tested, so turning a
+// provider back on is one variable: CONNECTORS=github,google. Sign-in is by e-mail code meanwhile.
+export const CONNECTORS_ENABLED = (env) => String(env.CONNECTORS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+export const connectorOn = (env, key) => CONNECTORS_ENABLED(env).includes(key) || CONNECTORS_ENABLED(env).includes("all");
+
 export const PROVIDERS = {
   google: { label: "Google", authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "openid email profile", id: "GOOGLE" },
   github: { label: "GitHub", authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", scope: "read:user user:email", id: "GITHUB" },
@@ -17,6 +24,10 @@ export const PROVIDERS = {
 // ready with its id alone, so X and Instagram still work without a secret.
 export function providerList(env) {
   return Object.entries(PROVIDERS).map(([key, p]) => {
+    if (!connectorOn(env, key)) {
+      // Not offered, not greyed: absent. The reason is documented in LOGIN.md.
+      return { key, label: p.label, enabled: false, hasId: Boolean(env[`${p.id}_CLIENT_ID`]), hasSecret: Boolean(env[`${p.id}_CLIENT_SECRET`]), disabled: "connectors are off" };
+    }
     const id = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
     const secret = env[`${p.id}_CLIENT_SECRET`] || env[`${key.toUpperCase()}_CLIENT_SECRET`];
     // A secret on its own is half a key: the button cannot start a sign-in without the id, so the
@@ -37,6 +48,12 @@ function b64url(bytes) {
 export async function startAuth(request, env, key) {
   const p = PROVIDERS[key];
   if (!p) return new Response("unknown provider", { status: 404 });
+  if (!connectorOn(env, key)) {
+    return new Response(failPage(key, `${p.label} sign-in is switched off`,
+      `This site signs in by e-mail code. Provider connectors are disabled; see LOGIN.md.
+      <p><a style="color:#e8c76a" href="/chat">sign in with a code</a></p>`),
+      { status: 403, headers: { "content-type": "text/html; charset=utf-8" } });
+  }
   const clientId = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
   if (!clientId) {
     // Not a dead end: say exactly which secret is missing and where to put it.
@@ -217,6 +234,10 @@ function returnTo(request, key) {
   }
   const join = back.includes("?") ? "&" : "?";
   return `${back}${join}signed_in=${encodeURIComponent(key)}`;
+}
+
+export function sessionCookie(session) {
+  return `laegos_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
 }
 
 export function sessionOf(request) {

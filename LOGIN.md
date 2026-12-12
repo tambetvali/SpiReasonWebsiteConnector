@@ -1,0 +1,107 @@
+# Signing in: why it is an e-mail code now
+
+Short version: **the provider connectors are switched off.** Sign-in is an e-mail address and a
+six-digit code. Every connector's code is still in the repository, wired and tested, and one variable
+turns any of them back on when the reason below no longer applies.
+
+```
+CONNECTORS=github,google      # or `all`; unset means none are offered
+```
+
+---
+
+## What was actually tested
+
+The chain was checked live, not reasoned about: the neocities page, the frame inside it, the Worker's
+`/auth/...` routes, and the providers' own answers.
+
+| Step | Result |
+| --- | --- |
+| `https://spireason.neocities.org/chat/` | loads; the frame inside it loads |
+| `…workers.dev/chat` | renders, sign-in controls present |
+| `…workers.dev/auth/github` | `302` to `github.com/login/oauth/authorize` with the right client id and callback |
+| GitHub's answer | **its own sign-in form**, then (after a login) a consent screen — never reached from a visitor who is not signed in to GitHub |
+| `…workers.dev/auth/twitter`, `/auth/x` | `302` to `x.com/i/oauth2/authorize` with the Consumer Key |
+| X's answer | refuses for a free app; its *User authentication settings* will not even save a callback URI on some accounts |
+| Google | asks for a phone number on a new account; the owner has none |
+| The frame on neocities | renders **intermittently**: sometimes the chat, most of the time an empty rectangle, and a click inside it does nothing |
+
+## Why each of those is a dead end, in plain words
+
+**An embedded frame cannot complete a provider round trip.** OAuth wants to leave the page, show the
+provider's own screen, and come back. Inside a frame that becomes a third-party window: browsers block
+its cookies, several providers refuse to be framed at all, and the page you see is a blank or grey box.
+There is no code change that makes a cross-origin consent screen behave inside a small frame.
+
+**Providers refuse the site, not the other way round.** GitHub's "redirect_uri" refusal is a
+character-level mismatch in the app's registered callback; X refuses OAuth 2.0 user sign-in on free
+apps; Google requires a phone for a new account. Each is fixable on the provider's side, by someone
+signed in there, with an account in good standing — not by this site.
+
+**Every one of them adds a dependency that can break a visitor's login.** One provider outage, one
+policy change, one expired app secret, and the chat becomes read-only for everyone.
+
+**The e-mail code has none of those properties.** It works inside a frame (no navigation at all), it
+needs no provider account, and it works on a phone.
+
+## What the e-mail sign-in is
+
+1. The visitor types an address in the chat.
+2. `POST /api/email/start` makes a six-digit code, keeps it fifteen minutes, and mails it.
+3. `POST /api/email/verify` checks the code and sets the same session cookie a provider would have set.
+4. The address **is** the identity, exactly as before: one address, one user, one set of bits.
+
+Limits, on purpose: one letter a minute per address, six wrong guesses, fifteen minutes to live.
+Codes are held in the Worker's memory, so a restart forgets them — ask again.
+
+## Sending the letter
+
+One of three free-tier services, all plain HTTPS, all free to start:
+
+| `MAIL_PROVIDER` | Where to get the key | Free tier |
+| --- | --- | --- |
+| `brevo` | brevo.com → SMTP & API → API keys | 300 letters a day |
+| `resend` | resend.com → API Keys | 100 letters a day, 3000 a month |
+| `mailersend` | mailersend.com → Domains & API | 3000 letters a month |
+
+```
+MAIL_PROVIDER=brevo
+MAIL_API_KEY=<the key>
+MAIL_FROM=LaeGOS Connector <no-reply@yourdomain>
+```
+
+`MAIL_FROM` must be an address the service has verified — a domain you own, or the sandbox address the
+service gives you. A letter from an unverified sender is dropped by the service, not by this site.
+
+**With no mail service set at all the site still works**: the code is printed in the Worker log and
+shown in the chat marked as development. That is deliberate — it lets the whole site be tested before
+any mail account exists.
+
+## Hugging Face instead of OpenAI
+
+OpenAI moderation wants a paid account; the free option is Hugging Face Inference:
+
+```
+HF_TOKEN=hf_...
+HF_MODERATION_MODEL=unitary/toxic-bert     # the default
+HF_MODERATION_THRESHOLD=0.85               # >= this is an enforced violation
+```
+
+The gate still checks in the same order — a fresh enforced violation is kicked first, then the local
+rules (links, shouting, low-information repeats), and only then the model. The model's score at or
+above the threshold becomes **Violation** (an enforced bit); between three-quarters of it and the
+threshold it becomes **Suspicious** (a soft bit anyone may hide). The daily budget still applies
+(`MODERATION_DAILY_LIMIT`), because free tiers rate-limit.
+
+`OPENAI_API_KEY` keeps working if it is ever present; `HF_TOKEN` wins when both are set.
+
+## What is left in place for the day connectors come back
+
+- `src/auth.js` — every provider, complete: authorize URL, token exchange, PKCE for X, userinfo, the
+  session cookie, the return path. `CONNECTORS=github` makes GitHub appear again in the chat and on the
+  site, with no other change.
+- `/api/providers` still answers for all six, with `disabled: "connectors are off"`, so a client can see
+  what exists.
+- `/auth/<provider>` answers `403` with the reason and a link to sign in by code, instead of a dead end.
+
+Nothing was deleted. Turning one back on is a variable, not a rewrite.

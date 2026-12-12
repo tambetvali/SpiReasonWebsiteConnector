@@ -156,9 +156,18 @@
   <button type="submit">Send</button>
 </form>
 <div class="signin" id="signin">
-  <p class="hint">Sign in to speak, right here — no form, no popup. Your e-mail is the identity: the same address through any provider is you.</p>
+  <p class="hint">Sign in to speak: your e-mail, a code in your inbox, done. No password, no provider.</p>
+  <form id="emailLogin" class="row" style="gap:6px;align-items:center">
+    <input type="email" id="emailAddr" placeholder="you@example.com" autocomplete="email" required />
+    <button type="submit" id="emailSend">Send code</button>
+  </form>
+  <form id="emailCodeForm" class="row" style="gap:6px;align-items:center;display:none">
+    <input type="text" id="emailCode" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
+    <button type="submit" id="emailVerify">Sign in</button>
+    <span class="hint" id="emailNote"></span>
+  </form>
   <div class="row" id="signinButtons"></div>
-  <p class="hint" style="margin:0"><a id="openOwn" style="color:var(--accent)" href="#" target="_blank" rel="noopener">Open this chat on its own page</a> if a sign-in window does not appear.</p>
+  <p class="hint" style="margin:0" id="signinAlt"></p>
 </div>
 
 <script>
@@ -209,6 +218,45 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
+// Sign-in by e-mail: two steps, both in this page.
+let emailForCode = "";
+async function askForCode(e) {
+  e.preventDefault();
+  const email = $("#emailAddr").value.trim();
+  const note = $("#emailNote");
+  note.textContent = "Sending…";
+  try {
+    const res = await fetch("/api/email/start", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
+    });
+    const data = await res.json();
+    if (!res.ok) { note.textContent = data.error || "Could not send the code."; return; }
+    emailForCode = data.email;
+    $("#emailCodeForm").style.display = "flex";
+    note.textContent = data.sent
+      ? `Code sent to ${data.email}. It works for 15 minutes.`
+      : `No mail service is configured yet, so here is the code: ${data.devCode}`;
+    $("#emailCode").focus();
+  } catch { note.textContent = "The site could not be reached."; }
+}
+
+async function useCode(e) {
+  e.preventDefault();
+  const code = $("#emailCode").value.trim();
+  const note = $("#emailNote");
+  try {
+    const res = await fetch("/api/email/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: emailForCode, code, back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
+    });
+    const data = await res.json();
+    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
+    note.textContent = "Signed in.";
+    await identify();
+    connect();
+  } catch { note.textContent = "The site could not be reached."; }
+}
+
 // Sign-in is one thing: go to the provider, come back here. No frame, no popup, no second view —
 // the browser leaves the page and returns to this same room, already signed in. That is the
 // simplest thing that can possibly work, so it is the thing that is done.
@@ -246,6 +294,10 @@ function renderSignIn(providers) {
   if (!bar) return;
   // Only what is registered is offered: a provider with no keys is absent, not grey.
   const ready = providers.filter((p) => p.enabled);
+  const alt = $("#signinAlt");
+  if (alt) alt.innerHTML = ready.length
+    ? `or: <span id="signinButtonsInline"></span>`
+    : "";
   bar.innerHTML = ready.map((p) =>
     `<a class="provider" role="button" data-signin="${p.key}" href="${signInUrl(p.key)}"
         ${FRAMED ? `target="${SIGNIN_WINDOW}" rel="noopener"` : ""} title="Sign in with ${p.label}">
@@ -481,6 +533,9 @@ if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
 }
 // The provider sent us back to this same room: the session is set, so pick it up now.
 takeSession();
+
+$("#emailLogin").addEventListener("submit", askForCode);
+$("#emailCodeForm").addEventListener("submit", useCode);
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

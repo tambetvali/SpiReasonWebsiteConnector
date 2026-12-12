@@ -1,4 +1,9 @@
-// SpamGate: OpenAI moderation for flags, with credits guarded.
+// SpamGate: moderation for flags, with a budget.
+//
+// Two backends, same verdict shape:
+//   Hugging Face Inference (free tier, token in HF_TOKEN) — the default, because it needs no paid plan;
+//   OpenAI moderation (OPENAI_API_KEY) — still supported if a key is there.
+// The local rules run first either way, so the free tier is not spent on obvious cases.
 // Order of checks, cheapest and strictest first:
 //   1. a fresh enforced violation  -> kicked out, no API call at all;
 //   2. local rules (links, shouting, spam repeats) -> suspicious, no API call;
@@ -51,11 +56,40 @@ export class SpamGate extends DurableObject {
   }
 
   // The paid check, made only after the kick-out and the local rules said nothing.
-  async moderate(text) {
-    const key = this.env.OPENAI_API_KEY;
-    if (!key || this.budgetLeft() <= 0) {
-      return { kind: null, enforced: false, reasons: [key ? "moderation budget spent for today" : "moderation key not set"] };
+  // Hugging Face first: free, and a text-classification model says what it thinks per label.
+  async moderateHf(text, token) {
+    const model = this.env.HF_MODERATION_MODEL || "unitary/toxic-bert";
+    this.spend();
+    try {
+      const res = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ inputs: text, options: { wait_for_model: true } }),
+      });
+      if (!res.ok) return { kind: null, enforced: false, reasons: [`hf http ${res.status}`] };
+      const data = await res.json();
+      // Either [[{label,score}]] or [{label,score}].
+      const rows = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : data;
+      const scores = (Array.isArray(rows) ? rows : []).reduce((acc, r) => {
+        if (r && r.label) acc[String(r.label).toLowerCase()] = Number(r.score || 0);
+        return acc;
+      }, {});
+      const worst = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || ["", 0];
+      const limit = Number(this.env.HF_MODERATION_THRESHOLD || 0.85);
+      if (worst[1] >= limit) return { kind: "violation", enforced: true, reasons: [`hf: ${worst[0]} ${worst[1].toFixed(2)}`] };
+      if (worst[1] >= limit * 0.75) return { kind: "suspicious", enforced: false, reasons: [`hf: ${worst[0]} ${worst[1].toFixed(2)}`] };
+      return { kind: null, enforced: false, reasons: [] };
+    } catch (err) {
+      return { kind: null, enforced: false, reasons: [`hf offline: ${err && err.message}`] };
     }
+  }
+
+  async moderate(text) {
+    const hf = this.env.HF_TOKEN;
+    const key = this.env.OPENAI_API_KEY;
+    if (this.budgetLeft() <= 0) return { kind: null, enforced: false, reasons: ["moderation budget spent for today"] };
+    if (hf) return this.moderateHf(text, hf);
+    if (!key) return { kind: null, enforced: false, reasons: ["no moderation key set (HF_TOKEN or OPENAI_API_KEY)"] };
     this.spend();
     try {
       const res = await fetch("https://api.openai.com/v1/moderations", {

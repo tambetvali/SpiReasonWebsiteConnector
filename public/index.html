@@ -432,7 +432,7 @@ async function loadProviders() {
   const html = list.length
     ? list.map((p) => `<a class="btn signin-${p.key}" role="button" href="/auth/${p.key}?back=${encodeURIComponent(location.pathname + location.search)}" title="Sign in with ${p.label}">
         <span class="glyph">${PROVIDER_GLYPH[p.key] || "&#9679;"}</span>${p.label}</a>`).join("")
-    : `<span class="meta">Sign-in is not open yet. Missing: ${
+    : `<span class="meta">Sign in with an e-mail code in the <a href="/chat">chat</a>. Provider buttons: ${
         (await api("/api/whoami")).providers.filter((p) => p.hasSecret || p.hasId)
           .map((p) => (p.missing || []).join(", ") || `${p.key.toUpperCase()}_CLIENT_ID`)
           .join(", ") || "no provider keys at all"}</span>`;

@@ -116,7 +116,10 @@
   .action .glyph { font-size: 16px; line-height: 1; }
   .action b { display: block; font-size: 13px; letter-spacing: .02em; }
   .action small { display: block; font-size: 11px; color: var(--muted); }
+  .action { text-decoration: none; }
+  .card .addr { font-family: ui-monospace, Consolas, monospace; font-size: 11px; opacity: .75; word-break: break-all; }
   .action.view .glyph { color: var(--ok); }
+  .action.deep .glyph { color: var(--accent); }
   .action.edit .glyph { color: var(--accent); }
   .action:hover { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232,199,106,.18); }
   .popup-band { height: 12px; margin: -18px -18px 12px; border-radius: 14px 14px 0 0;
@@ -675,10 +678,15 @@ $("#scanBtn").onclick = async () => {
 
 // ---- plugin cards: what integrates with this connector, and what to download.
 // The endpoints are long; they live behind a popup, not in the row.
+// Each card offers the direct link its provider accepts, and a pre-addressed setup link where the
+// provider documents one, so a click starts the connection instead of printing a URL to copy.
 const PLUGIN_CARDS = [
-  { name: "ChatGPT", note: "Custom connectors (Plus, Pro, Business).", view: true, edit: true },
-  { name: "Microsoft Copilot", note: "Copilot Studio adds an MCP server as a tool.", view: true, edit: false },
-  { name: "Claude", note: "Settings → Connectors → Add custom connector.", view: true, edit: true },
+  { name: "ChatGPT", note: "Custom connectors (Plus, Pro, Business).", view: true, edit: true,
+    deep: "https://chatgpt.com/settings/connectors" },
+  { name: "Claude", note: "Settings → Connectors → Add custom connector.", view: true, edit: true,
+    deep: "https://claude.ai/settings/connectors" },
+  { name: "Microsoft Copilot", note: "Copilot Studio adds an MCP server as a tool.", view: true, edit: false,
+    deep: "https://copilotstudio.microsoft.com/" },
   { name: "Any MCP client", note: "Plain JSON-RPC: initialize, tools/list, tools/call.", view: true, edit: true },
 ];
 
@@ -688,11 +696,17 @@ function loadPlugins() {
     <div class="card">
       <h3>${escapeHtml(c.name)}</h3>
       <div class="meta">${escapeHtml(c.note)}</div>
+      <div class="meta addr" title="This is the address to paste into ${escapeHtml(c.name)}">${escapeHtml(origin.replace(/^https?:\/\//, "") + "/mcp/view")}${c.edit ? " · /mcp/edit" : ""}</div>
       <div class="actions">
-        ${c.view ? `<button class="action view" data-endpoint="${escapeHtml(origin + "/mcp/view")}" data-mode="view" title="Read-only: no login needed">
-          <span class="glyph">&#9788;</span><span><b>View</b><small>read only</small></span></button>` : ""}
-        ${c.edit ? `<button class="action edit" data-endpoint="${escapeHtml(origin + "/mcp/edit")}" data-mode="edit" title="Read and write: needs your passport">
-          <span class="glyph">&#9998;</span><span><b>Edit</b><small>with your login</small></span></button>` : ""}
+        ${c.view ? `<a class="action view" href="${escapeHtml(origin + "/mcp/view")}" target="_blank" rel="noopener"
+          data-endpoint="${escapeHtml(origin + "/mcp/view")}" data-mode="view" title="Open the read-only endpoint directly (no login)">
+          <span class="glyph">&#9788;</span><span><b>View</b><small>open it</small></span></a>` : ""}
+        ${c.edit ? `<a class="action edit" href="${escapeHtml(origin + "/mcp/edit")}" target="_blank" rel="noopener"
+          data-endpoint="${escapeHtml(origin + "/mcp/edit")}" data-mode="edit" title="Open the read-write endpoint (takes your login)">
+          <span class="glyph">&#9998;</span><span><b>Edit</b><small>open it</small></span></a>` : ""}
+        ${c.deep ? `<a class="action deep" href="${escapeHtml(c.deep)}" target="_blank" rel="noopener"
+          title="Go to ${escapeHtml(c.name)}'s connector settings and add the address there">
+          <span class="glyph">&#8599;</span><span><b>Connect</b><small>in ${escapeHtml(c.name)}</small></span></a>` : ""}
       </div>
     </div>`).join("");
 }
@@ -708,7 +722,8 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const act = e.target.closest("[data-endpoint]");
-  if (act) {
+  // A plain click follows the link and really opens the endpoint; this popup is for the address itself.
+  if (act && e.detail === 2) {
     const url = act.dataset.endpoint;
     const view = act.dataset.mode === "view";
     $("#endpointTitle").textContent = view ? "View endpoint" : "Edit endpoint";

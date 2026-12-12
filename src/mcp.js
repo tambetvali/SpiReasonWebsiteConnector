@@ -210,6 +210,24 @@ async function peekMethod(request) {
   }
 }
 
+// Opened in a browser, an MCP surface explains itself and offers the address in one click,
+// rather than answering 405 to a human who followed a link.
+function landingPage(mode, request) {
+  const origin = new URL(request.url).origin;
+  const view = mode === "view";
+  const body = `<!doctype html><meta charset="utf-8"><title>MCP ${mode} — LaeGOS Connector</title>
+<body style="font:15px/1.65 ui-serif,Georgia,serif;background:#101a2e;color:#f2e6c8;padding:2rem;max-width:46rem">
+<h1 style="font-size:1.3rem;margin:0 0 .3rem">MCP ${mode} surface</h1>
+<p style="color:#b9a878;margin:0 0 1rem">${view
+    ? "Read-only. No login: anyone who can read the page can ask who is here, which rooms exist and what was said."
+    : "Read and write. It takes your passport, so an AI can change your status, rate users and post for you."}</p>
+<p>This address speaks JSON-RPC over POST. Add it as a custom connector in the AI client:</p>
+<pre style="background:#16233c;padding:.9rem;border-radius:8px;word-break:break-all">${origin}/mcp/${mode}</pre>
+<p><a style="color:#e8c76a" href="${origin}/">Site</a> · <a style="color:#e8c76a" href="${origin}/chat">Chat</a> · <a style="color:#e8c76a" href="${origin}/api/plugin/manifest">manifest</a> · <a style="color:#e8c76a" href="${origin}/api/plugin/openapi.json">OpenAPI</a></p>
+<script>navigator.clipboard && navigator.clipboard.writeText(location.origin + "/mcp/${mode}").catch(() => {});</script>`;
+  return new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
 export async function handleMcp(request, env, mode) {
   const actor = request.headers.get("x-laegos-actor") || null;
   // Listing tools is what a client does while it is being added, before any token exists;
@@ -222,6 +240,12 @@ export async function handleMcp(request, env, mode) {
     });
   }
   if (request.method === "GET") {
+    // A browser following the link gets a page that explains and copies the address; a
+    // program that opens a stream gets the honest answer.
+    const ua = request.headers.get("user-agent") || "";
+    if (/mozilla|chrome|safari|edg|firefox/i.test(ua) && !/curl|python|node|okhttp|axios/i.test(ua)) {
+      return landingPage(mode, request);
+    }
     return new Response("POST JSON-RPC here; no server-initiated event stream.", { status: 405, headers: { allow: "POST" } });
   }
   if (request.method !== "POST") return new Response("method not allowed", { status: 405 });

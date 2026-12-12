@@ -300,8 +300,11 @@ async function mailLink(request, env, email, back) {
     // The letter did not leave. The person is told exactly that, in words, and given nothing else:
     // no link on the page, no console secret, no alternative way in.
     console.error(`[mail] letter to ${email} did not leave: ${result.error}`);
+    // The mail service's own words, so a wrong key or an unverified domain can be seen and fixed.
+    // They say nothing about the account: this answer is the same for every address.
     return json({ ok: false, sent: false,
-      error: "The sign-in letter could not be sent just now. Nothing was created. Try again in a moment." }, 502);
+      error: "The sign-in letter could not be sent just now. Nothing was created. Try again in a moment.",
+      mail: String(result.error || "").slice(0, 200) }, 502);
   }
   return json({ ok: true, sent: true, told: "check" });
 }

@@ -2,7 +2,7 @@
 # unlimited static assets, free tier with no card. Deploy with `npx wrangler deploy`
 # (or `npm i -g wrangler && wrangler deploy`) after `wrangler login`.
 # Not deployed yet: nothing on this machine is logged in to Cloudflare.
-name = "laegos-connector"
+name = "spireasonwebsiteconnector"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
@@ -51,10 +51,22 @@ X_CLIENT_ID = "qFzfPdfkOmMurBGsclroPNDa5"
 #   GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / FACEBOOK_CLIENT_ID / INSTAGRAM_CLIENT_ID
 # Provider connectors are OFF. Sign-in is by e-mail code (see LOGIN.md). To offer a provider again:
 # CONNECTORS = "github"   (comma-separated, or "all"; unset = none offered)
-# Mail for the sign-in letter. Resend is the service this project uses: its key is set in the
-# Cloudflare dashboard as RESEND_API_KEY (a secret, so it never enters this public file). A provider
-# named in MAIL_PROVIDER (brevo, resend, mailersend) with MAIL_API_KEY wins over it, and MAIL_FROM
-# sets the sender — with neither, Resend's own test sender is used.
+# Mail for the sign-in letter. Resend is the service this project uses.
+#
+# RESEND_API_KEY is a SECRET and it is the one thing this file cannot carry: a key in a public
+# repository is a key anyone can spend. It is set once, on the Worker, and it stays there:
+#
+#   Dashboard → Workers & Pages → spireasonwebsiteconnector → Settings → Variables and Secrets
+#   → Add → type: Secret → name: RESEND_API_KEY → value: re_… → Save and deploy
+#
+# A secret set that way is *not* removed by a deploy from this repository, and it is not shown in
+# this file, so it cannot be lost by editing the file either. Do NOT paste it into `[vars]` above:
+# those values are plain text, they appear in the dashboard, and they are published with the repo.
+#
+# MAIL_FROM names the sender. With Resend's test sender and no verified domain, Resend delivers
+# only to the address the Resend account itself belongs to; to mail anyone else, verify a domain in
+# Resend and set MAIL_FROM to an address on it (e.g. "LaeGOS <hello@yourdomain>").
+# MAIL_FROM = "LaeGOS Connector <onboarding@resend.dev>"
 # Moderation is Hugging Face (free): wrangler secret put HF_TOKEN
 # Secrets, never in this file:
 #   wrangler secret put GITHUB_CLIENT_SECRET

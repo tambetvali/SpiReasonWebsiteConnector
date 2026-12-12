@@ -4,7 +4,14 @@
 import { Registry } from "./registry.js";
 import { ChatRoom } from "./chat.js";
 import { SpamGate } from "./spam.js";
-import { handleMcp } from "./mcp.js";
+import { handleMcp, pluginPage } from "./mcp.js";
+
+// Common-word names for the two surfaces: the page shows "View" and "Edit", the address says
+// which plugin it is.
+const PLUGIN_ALIASES = {
+  "/ChatViewPlug": "view", "/ChatViewPlug/": "view", "/chatviewplug": "view",
+  "/ChatEditPlug": "edit", "/ChatEditPlug/": "edit", "/chateditplug": "edit",
+};
 import { startAuth, finishAuth, providerList, sessionOf } from "./auth.js";
 import { ROOM_KINDS, roomId, canReadRoom, canWriteRoom, canCreateRoom } from "./store.js";
 import { extractLinks } from "./links.js";
@@ -117,8 +124,13 @@ export default {
         return chat(env).fetch(forward, request);
       }
 
+      // A plugin is a name, not only a surface: ChatViewPlug and ChatEditPlug, each with its own
+      // address, so a link opens that plugin rather than whatever a prefix match reaches first.
+      if (PLUGIN_ALIASES[path]) {
+        return request.method === "GET" ? pluginPage(PLUGIN_ALIASES[path], request) : json({ error: "POST to the MCP endpoint" }, 405);
+      }
       if (path.startsWith("/mcp/")) {
-        const mode = path.slice(5);
+        const mode = path.slice(5).replace(/\/$/, "");
         if (mode !== "view" && mode !== "edit") return json({ error: "use /mcp/view or /mcp/edit" }, 404);
         return handleMcp(request, env, mode);
       }

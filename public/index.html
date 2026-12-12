@@ -696,13 +696,13 @@ function loadPlugins() {
     <div class="card">
       <h3>${escapeHtml(c.name)}</h3>
       <div class="meta">${escapeHtml(c.note)}</div>
-      <div class="meta addr" title="This is the address to paste into ${escapeHtml(c.name)}">${escapeHtml(origin.replace(/^https?:\/\//, "") + "/mcp/view")}${c.edit ? " · /mcp/edit" : ""}</div>
+      <div class="meta addr" title="This is the address to paste into ${escapeHtml(c.name)}">${escapeHtml(origin.replace(/^https?:\/\//, "") + "/ChatViewPlug")}${c.edit ? " · /ChatEditPlug" : ""}</div>
       <div class="actions">
-        ${c.view ? `<a class="action view" href="${escapeHtml(origin + "/mcp/view")}" target="_blank" rel="noopener"
-          data-endpoint="${escapeHtml(origin + "/mcp/view")}" data-mode="view" title="Open the read-only endpoint directly (no login)">
+        ${c.view ? `<a class="action view" href="${escapeHtml(origin + "/ChatViewPlug")}" target="_blank" rel="noopener"
+          data-endpoint="${escapeHtml(origin + "/mcp/view")}" data-mode="view" title="Open ChatViewPlug — the read-only plugin (no login)">
           <span class="glyph">&#9788;</span><span><b>View</b><small>open it</small></span></a>` : ""}
-        ${c.edit ? `<a class="action edit" href="${escapeHtml(origin + "/mcp/edit")}" target="_blank" rel="noopener"
-          data-endpoint="${escapeHtml(origin + "/mcp/edit")}" data-mode="edit" title="Open the read-write endpoint (takes your login)">
+        ${c.edit ? `<a class="action edit" href="${escapeHtml(origin + "/ChatEditPlug")}" target="_blank" rel="noopener"
+          data-endpoint="${escapeHtml(origin + "/mcp/edit")}" data-mode="edit" title="Open ChatEditPlug — the read-write plugin (takes your login)">
           <span class="glyph">&#9998;</span><span><b>Edit</b><small>open it</small></span></a>` : ""}
         ${c.deep ? `<a class="action deep" href="${escapeHtml(c.deep)}" target="_blank" rel="noopener"
           title="Go to ${escapeHtml(c.name)}'s connector settings and add the address there">
@@ -728,8 +728,8 @@ document.addEventListener("click", async (e) => {
     const view = act.dataset.mode === "view";
     $("#endpointTitle").textContent = view ? "View endpoint" : "Edit endpoint";
     $("#endpointNote").textContent = view
-      ? "Read-only, and no login: anyone who can read the page can ask it who is here, which rooms exist and what was said."
-      : "Read and write: it takes your passport, so an AI can change your status, rate users and post for you.";
+      ? "ChatViewPlug — read-only, and no login: anyone who can read the page can ask it who is here, which rooms exist and what was said."
+      : "ChatEditPlug — read and write: it takes your passport, so an AI can change your status, rate users and post for you.";
     $("#endpointUrl").textContent = url;
     $("#openEndpoint").href = url;
     $("#copyEndpoint").onclick = async () => {

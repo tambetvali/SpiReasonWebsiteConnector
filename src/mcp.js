@@ -212,12 +212,13 @@ async function peekMethod(request) {
 
 // Opened in a browser, an MCP surface explains itself and offers the address in one click,
 // rather than answering 405 to a human who followed a link.
-function landingPage(mode, request) {
+export function pluginPage(mode, request) {
   const origin = new URL(request.url).origin;
   const view = mode === "view";
   const body = `<!doctype html><meta charset="utf-8"><title>MCP ${mode} — LaeGOS Connector</title>
 <body style="font:15px/1.65 ui-serif,Georgia,serif;background:#101a2e;color:#f2e6c8;padding:2rem;max-width:46rem">
-<h1 style="font-size:1.3rem;margin:0 0 .3rem">MCP ${mode} surface</h1>
+<h1 style="font-size:1.3rem;margin:0 0 .3rem">${view ? "ChatViewPlug" : "ChatEditPlug"}</h1>
+<p style="color:#b9a878;margin:0 0 .6rem;font-size:.85rem;letter-spacing:.08em;text-transform:uppercase">MCP ${mode} surface</p>
 <p style="color:#b9a878;margin:0 0 1rem">${view
     ? "Read-only. No login: anyone who can read the page can ask who is here, which rooms exist and what was said."
     : "Read and write. It takes your passport, so an AI can change your status, rate users and post for you."}</p>
@@ -244,7 +245,7 @@ export async function handleMcp(request, env, mode) {
     // program that opens a stream gets the honest answer.
     const ua = request.headers.get("user-agent") || "";
     if (/mozilla|chrome|safari|edg|firefox/i.test(ua) && !/curl|python|node|okhttp|axios/i.test(ua)) {
-      return landingPage(mode, request);
+      return pluginPage(mode, request);
     }
     return new Response("POST JSON-RPC here; no server-initiated event stream.", { status: 405, headers: { allow: "POST" } });
   }

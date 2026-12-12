@@ -35,5 +35,10 @@ SITE_TITLE = "LaeGOS Connector"
 BOT_NAME = "Laegna SpiReason bot"
 # Presence rings in seconds: 10 minutes, 1 hour, 6 hours, 24 hours.
 PRESENCE_RINGS = "600,3600,21600,86400"
-# Set with: wrangler secret put OPENAI_API_KEY   (spam / strong bits)
-# Set with: wrangler secret put GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   (and the others)
+# A client id is not a secret: it travels in every authorize URL. Keeping it here means a redeploy
+# from this file can never drop it. The secret stays a secret, set with:
+#   wrangler secret put GITHUB_CLIENT_SECRET
+GITHUB_CLIENT_ID = "Ov23liQTJH3IvbFoGGqL"
+# Other providers, same pattern — id here, secret with `wrangler secret put`:
+#   GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / FACEBOOK_CLIENT_ID / INSTAGRAM_CLIENT_ID / X_CLIENT_ID
+# Spam and strong bits: wrangler secret put OPENAI_API_KEY

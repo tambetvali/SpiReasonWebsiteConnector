@@ -135,7 +135,13 @@ https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/github/callback
 `/user/emails` for the verified primary one, so a private address still resolves. An OAuth App is
 enough; a GitHub App is not needed.
 
-**Check:** `/api/whoami` shows `"key":"github","enabled":true`.
+**Check:** `/api/whoami` shows `"key":"github","enabled":true`. Half a key shows as
+`hasId:false, hasSecret:true` or the other way round, and the chat says which name to add.
+
+**Kept in `wrangler.toml` too.** The client id is not a secret — it travels in every authorize URL —
+so it is written into `[vars]` in the repo. A redeploy from the file then cannot drop it, which is
+what happened once: a Wrangler sync prompt redeployed without the dashboard-only variable and the
+button vanished. The secret stays out of the repo and is set only with `wrangler secret put`.
 
 ---
 

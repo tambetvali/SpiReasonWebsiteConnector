@@ -53,7 +53,16 @@
   .msg.violation { color: var(--warn); }
   .msg .flag { font-size: 11px; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
   .msg .votes { display: inline-flex; gap: 4px; margin-left: 6px; }
-  .msg .votes button { font: inherit; font-size: 11px; padding: 0 6px; border: 1px solid var(--line);
+  .msg .votes button { font: inherit; font-size: 11px; padding: 0 6px; border: 1px solid var(--line); }
+  .msg .votes button.pos { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .msg .votes button.report { border-style: dashed; }
+  .msg .votes button.pos.on { border-color: var(--accent); color: var(--accent); }
+  .report-sheet { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 6px 0;
+                  background: var(--soft); }
+  .report-sheet p { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .report-sheet .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .report-sheet button { font-size: 12px; }
+  .msg .votes button { /* unchanged */
                        border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
   form { flex: 0 0 auto; display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line);
          background: linear-gradient(180deg, transparent, var(--soft)); }
@@ -264,12 +273,10 @@ function render(m) {
     <span class="when">${when}</span>
     ${flagMarks.map((f) => `<span class="flag">${f}</span>`).join("")}
     <span class="votes">
-      <button data-vote-msg="trust" data-id="${m.id}" title="Trust (4)">T</button>
-      <button data-vote-msg="verified" data-id="${m.id}" title="Verified (2)">V</button>
-      <button data-vote-msg="interesting" data-id="${m.id}" title="Interesting (1)">I</button>
-      <button data-report-msg="boring" data-id="${m.id}" title="Report as boring">B</button>
-      <button data-report-msg="suspicious" data-id="${m.id}" title="Report as suspicious">S</button>
-      <button data-report-msg="violation" data-id="${m.id}" title="Report as violation">!</button>
+      <button class="pos" data-vote-msg="trust" data-id="${m.id}" title="Trust (4)">T</button>
+      <button class="pos" data-vote-msg="verified" data-id="${m.id}" title="Verified (2)">V</button>
+      <button class="pos" data-vote-msg="interesting" data-id="${m.id}" title="Interesting (1)">I</button>
+      <button class="report" data-report-open="${m.id}" title="Report this message">&#9888; Report</button>
     </span><br />${escapeHtml(m.body)}`;
   $("#log").appendChild(el);
   $("#log").scrollTop = $("#log").scrollHeight;
@@ -312,7 +319,27 @@ document.addEventListener("click", async (e) => {
   const vote = e.target.closest("[data-vote-msg]");
   if (vote) {
     if (!identity.user) { alert("Sign in to vote."); return; }
-    ws.send(JSON.stringify({ type: "vote", target: vote.dataset.id, value: BIT[vote.dataset.voteMsg], bits: identity.bits || 0 }));
+    const value = BIT[vote.dataset.voteMsg];
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "vote", target: vote.dataset.id, value, bits: identity.bits || 0 }));
+    } else {
+      await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ target: vote.dataset.id, value, kind: vote.dataset.voteMsg }) });
+    }
+    vote.classList.toggle("on");
+    return;
+  }
+  const opener = e.target.closest("[data-report-open]");
+  if (opener) {
+    const row = opener.closest(".msg");
+    if (row.querySelector(".report-sheet")) { row.querySelector(".report-sheet").remove(); return; }
+    row.insertAdjacentHTML("beforeend", `<div class="report-sheet">
+      <p>This is a report, whether it is your own judgment or the house terms: it goes on record.</p>
+      <div class="row">
+        <button data-report-msg="boring" data-id="${opener.dataset.reportOpen}" title="Not interesting to me">Not interesting</button>
+        <button data-report-msg="suspicious" data-id="${opener.dataset.reportOpen}" title="Looks suspicious">Suspicious</button>
+        <button data-report-msg="violation" data-id="${opener.dataset.reportOpen}" title="Breaks the terms">Violation</button>
+      </div></div>`);
     return;
   }
   const report = e.target.closest("[data-report-msg]");

@@ -212,19 +212,36 @@ function startSignIn(key) {
   const back = `/chat?room=${encodeURIComponent(currentRoom())}`;
   const url = `/auth/${key}?back=${encodeURIComponent(back)}`;
   const bar = $("#signinButtons");
-  if (bar) bar.innerHTML = `<span class="hint">Signing in with ${key.replace(/^./, (c) => c.toUpperCase())}…</span>`;
+  const label = key.replace(/^./, (c) => c.toUpperCase());
+  if (bar) bar.innerHTML = `<span class="hint">Signing in with ${label}…</span>`;
   try { localStorage.setItem(SIGNIN_KEY, String(Date.now())); } catch {}
   let frame = $("#signinFrame");
   if (!frame) {
     frame = document.createElement("iframe");
     frame.id = "signinFrame";
     frame.title = "Sign in";
-    frame.style.cssText = "position:fixed;right:8px;bottom:8px;width:340px;height:420px;border:1px solid var(--line);" +
-      "border-radius:10px;background:var(--paper);z-index:50;display:none";
+    frame.allow = "clipboard-write";
+    // Light card, readable text: the provider's own page decides its colours, but the frame
+    // around it must never look like a dead grey box.
+    frame.style.cssText = "position:fixed;right:8px;bottom:8px;width:min(360px,94vw);height:min(480px,70vh);" +
+      "border:1px solid var(--line);border-radius:12px;background:#fff;color:#101a2e;z-index:50;display:none;" +
+      "box-shadow:0 8px 28px rgba(0,0,0,.35)";
     document.body.appendChild(frame);
   }
-  frame.src = url;
   frame.style.display = "block";
+  // If the provider will not be framed, say so and use this tab — a blank frame is the one
+  // outcome that must never happen.
+  frame.onload = () => {
+    try {
+      const href = frame.contentWindow.location.href;
+      if (href && href !== "about:blank" && !href.startsWith(location.origin)) {
+        frame.style.display = "none";
+        const again = $("#signinButtons");
+        if (again) again.innerHTML = `<span class="hint">${label} must open in this tab — continuing…</span>`;
+        location.href = url;
+      }
+    } catch { /* cross-origin: the frame loaded a real page, which is what we want */ }
+  };
   clearInterval(signinPoll);
   signinPoll = setInterval(async () => {
     try {
@@ -454,6 +471,10 @@ $("#say").addEventListener("submit", async (e) => {
 function currentRoom() {
   return new URLSearchParams(location.search).get("room") || "lobby";
 }
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { const f = $("#signinFrame"); if (f) { f.style.display = "none"; f.src = "about:blank"; } }
+});
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-signin]");

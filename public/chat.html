@@ -117,17 +117,15 @@
   #say .door:hover { border-color: var(--accent); color: var(--accent); }
   .counts { display: inline-flex; gap: 8px; font-size: 12px; color: var(--muted); }
   .counts span { white-space: nowrap; }
-  button.mini { padding: 2px 7px; font-size: 12px; line-height: 1.3; }
   .one.more { color: var(--muted); }
-  /* Your own name and picture: one small sheet, not a page. */
-  .meSheet { display: none; position: fixed; inset: 0; background: rgba(6,12,24,.72); z-index: 60;
-             align-items: center; justify-content: center; }
-  .meSheet.on { display: flex; }
-  .meSheet form { background: var(--paper); color: var(--ink); border: 1px solid var(--line);
-                  border-radius: 12px; padding: 14px; width: min(360px, 92vw);
-                  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
-  .meSheet input[type=text] { flex: 1; }
-  .meSheet input[type=file] { font-size: 12px; }
+  /* Your name and picture: a row in the composer, shown only when there is an account behind them. */
+  .meRow { display: none; flex: 0 0 auto; align-items: center; gap: 6px; padding: 4px 10px;
+           border-top: 1px solid var(--line); }
+  .meRow.on { display: flex; }
+  .meRow input[type=text] { flex: 1; min-width: 0; }
+  .meRow .pick { flex: 0 0 auto; padding: 3px 7px; border: 1px solid var(--line); border-radius: 7px;
+                 cursor: pointer; font-size: 13px; line-height: 1.2; }
+  .meRow .pick:hover { border-color: var(--accent); }
   @media (max-height: 420px) {
     header { padding: 4px 8px; }
     .rings, .controls .hint { display: none; }
@@ -166,22 +164,8 @@
   <span style="flex:1"></span>
   <span class="counts" id="counts" title="people, guesses, bots"></span>
   <span class="hint" id="whoami">anonymous</span>
-  <button type="button" id="meEdit" class="mini" title="Your name and picture">&#9998;</button>
 </header>
 
-<div class="meSheet" id="meSheet">
-  <form id="meForm">
-    <label class="hint" for="myName">Your name</label>
-    <input type="text" id="myName" maxlength="32" placeholder="what others see" autocomplete="nickname" />
-    <label class="hint" for="myIcon">A small picture (PNG, JPEG, WEBP or GIF, at most 24 KB)</label>
-    <input type="file" id="myIcon" accept="image/png,image/jpeg,image/webp,image/gif" />
-    <div class="row" style="gap:6px;justify-content:flex-end">
-      <button type="button" id="meCancel">Cancel</button>
-      <button type="submit" id="meSave">Save</button>
-    </div>
-    <p class="hint" id="meNote" style="margin:0"></p>
-  </form>
-</div>
 
 <div id="log"></div>
 
@@ -190,6 +174,13 @@
   <button id="yes">Yes, show me</button> <button id="no">No</button>
 </div>
 
+<form class="meRow" id="meRow">
+  <input type="text" id="myName" maxlength="32" placeholder="your name, as others see it" autocomplete="nickname" />
+  <label class="pick" for="myIcon" title="A small picture, at most 24 KB">&#128247;</label>
+  <input type="file" id="myIcon" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+  <button type="submit" id="meSave">Save</button>
+  <span class="hint" id="meNote"></span>
+</form>
 <form id="say">
   <button type="button" id="myAvatar" class="avatar" title="Your picture">&#9786;</button>
   <span id="myName" class="myname" title="Your name">anonymous</span>
@@ -262,8 +253,9 @@ function paintMe() {
     $("#profileLink").href = "/#profile";
     $("#linksLink").href = "/#links";
   }
-  $("#myAvatar").onclick = () => { if (identity.user) $("#meEdit").click(); };
-  $("#myName").onclick = () => { if (identity.user) $("#meEdit").click(); };
+  // Pressing the picture or the name puts the cursor where they are edited: same row, no second box.
+  $("#myAvatar").onclick = () => { if (identity.user) $("#myIcon").click(); };
+  $("#myName").onclick = () => { if (identity.user) { $("#myName").value = identity.display; $("#myName").focus(); } };
 }
 
 async function identify() {
@@ -276,6 +268,8 @@ async function identify() {
       $("#signin").classList.remove("on");
       $("#signin").style.display = "none";
       $("#say").style.display = "flex";
+      $("#meRow").classList.add("on");
+      $("#myName").value = identity.display === "signed in" ? "" : identity.display;
       paintMe();
       return;
     }
@@ -285,6 +279,7 @@ async function identify() {
   $("#signin").style.display = "";
   $("#signin").classList.add("on");
   $("#say").style.display = "none";
+  $("#meRow").classList.remove("on");
   if (identity.presenceVisible === null) $("#consent").classList.add("on");
 }
 
@@ -658,16 +653,10 @@ if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
 takeSession();
 
 // Your own name and picture, saved in two calls and nothing else.
-$("#meEdit").onclick = () => {
-  $("#myName").value = identity.user ? (identity.display || "") : "";
-  $("#meNote").textContent = identity.user ? "" : "Sign in first: a name belongs to an account.";
-  $("#meSheet").classList.add("on");
-};
-$("#meCancel").onclick = () => $("#meSheet").classList.remove("on");
-$("#meForm").addEventListener("submit", async (e) => {
+$("#meRow").addEventListener("submit", async (e) => {
   e.preventDefault();
   const note = $("#meNote");
-  if (!identity.user) { note.textContent = "Sign in first."; return; }
+  if (!identity.user) return;
   const name = $("#myName").value.trim();
   const file = $("#myIcon").files[0];
   if (file && file.size > 24 * 1024) { note.textContent = "That picture is larger than 24 KB."; return; }
@@ -698,7 +687,7 @@ $("#meForm").addEventListener("submit", async (e) => {
       identity.iconAt = Date.now();
       paintMe();
     }
-    $("#meSheet").classList.remove("on");
+    note.textContent = "Saved.";
     requestPresence();
   } catch { note.textContent = "The site could not be reached."; }
 });

@@ -54,11 +54,25 @@
   .msg .flag { font-size: 11px; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
   .msg .votes { display: inline-flex; gap: 4px; margin-left: 6px; }
   .msg .votes button { font: inherit; font-size: 11px; padding: 0 6px; border: 1px solid var(--line); }
-  .msg .votes button.pos { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .msg .votes button.pos { border-color: #4b7fb5; color: #7fb0e0; }
+  .msg .votes button.report { border-color: #a34b4b; color: #e08c8c; }
+  @media (prefers-color-scheme: light) {
+    .msg .votes button.pos { color: #1d4f80; }
+    .msg .votes button.report { color: #8c2020; }
+  }
   .msg .votes button.report { border-style: dashed; }
   .msg .votes button.pos.on { border-color: var(--accent); color: var(--accent); }
   .report-sheet { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 6px 0;
                   background: var(--soft); }
+  /* Blue for what lifts a message, red for what lowers it: the same sheet, told apart at a glance. */
+  .report-sheet.accept { border-color: #4b7fb5; background: color-mix(in srgb, #4b7fb5 12%, var(--soft)); }
+  .report-sheet.accept button { border-color: #4b7fb5; color: #7fb0e0; }
+  .report-sheet.report { border-color: #a34b4b; background: color-mix(in srgb, #a34b4b 12%, var(--soft)); }
+  .report-sheet.report button { border-color: #a34b4b; color: #e08c8c; }
+  @media (prefers-color-scheme: light) {
+    .report-sheet.accept button { color: #1d4f80; }
+    .report-sheet.report button { color: #8c2020; }
+  }
   .report-sheet p { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
   .report-sheet .row { display: flex; gap: 6px; flex-wrap: wrap; }
   .report-sheet button { font-size: 12px; }
@@ -273,9 +287,7 @@ function render(m) {
     <span class="when">${when}</span>
     ${flagMarks.map((f) => `<span class="flag">${f}</span>`).join("")}
     <span class="votes">
-      <button class="pos" data-vote-msg="trust" data-id="${m.id}" title="Trust (4)">T</button>
-      <button class="pos" data-vote-msg="verified" data-id="${m.id}" title="Verified (2)">V</button>
-      <button class="pos" data-vote-msg="interesting" data-id="${m.id}" title="Interesting (1)">I</button>
+      <button class="pos" data-accept-open="${m.id}" title="Accept: trust, verify or find it interesting">&#10003; Accept</button>
       <button class="report" data-report-open="${m.id}" title="Report this message">&#9888; Report</button>
     </span><br />${escapeHtml(m.body)}`;
   $("#log").appendChild(el);
@@ -326,19 +338,36 @@ document.addEventListener("click", async (e) => {
       await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ target: vote.dataset.id, value, kind: vote.dataset.voteMsg }) });
     }
-    vote.classList.toggle("on");
+    vote.classList.add("on");
+    vote.closest(".report-sheet").remove();
+    const opener = vote.closest(".msg").querySelector("[data-accept-open]");
+    if (opener) opener.textContent = "\u2713 Voted";
     return;
   }
-  const opener = e.target.closest("[data-report-open]");
+  const opener = e.target.closest("[data-report-open], [data-accept-open]");
   if (opener) {
     const row = opener.closest(".msg");
-    if (row.querySelector(".report-sheet")) { row.querySelector(".report-sheet").remove(); return; }
-    row.insertAdjacentHTML("beforeend", `<div class="report-sheet">
+    const open = row.querySelector(".report-sheet");
+    if (open) open.remove();
+    if (open && open.dataset.of === (opener.dataset.reportOpen || opener.dataset.acceptOpen)) {
+      if (open.classList.contains(opener.hasAttribute("data-accept-open") ? "accept" : "report")) return;
+    }
+    const id = opener.dataset.reportOpen || opener.dataset.acceptOpen;
+    const accept = opener.hasAttribute("data-accept-open");
+    row.insertAdjacentHTML("beforeend", accept
+      ? `<div class="report-sheet accept" data-of="${id}">
+      <p>What this message earns from you. Your word weighs what your own status weighs.</p>
+      <div class="row">
+        <button data-vote-msg="trust" data-id="${id}" title="Trust (4)">Trust</button>
+        <button data-vote-msg="verified" data-id="${id}" title="Verified (2)">Verified</button>
+        <button data-vote-msg="interesting" data-id="${id}" title="Interesting (1)">Interesting</button>
+      </div></div>`
+      : `<div class="report-sheet report" data-of="${id}">
       <p>This is a report, whether it is your own judgment or the house terms: it goes on record.</p>
       <div class="row">
-        <button data-report-msg="boring" data-id="${opener.dataset.reportOpen}" title="Not interesting to me">Not interesting</button>
-        <button data-report-msg="suspicious" data-id="${opener.dataset.reportOpen}" title="Looks suspicious">Suspicious</button>
-        <button data-report-msg="violation" data-id="${opener.dataset.reportOpen}" title="Breaks the terms">Violation</button>
+        <button data-report-msg="boring" data-id="${id}" title="Not interesting to me">Not interesting</button>
+        <button data-report-msg="suspicious" data-id="${id}" title="Looks suspicious">Suspicious</button>
+        <button data-report-msg="violation" data-id="${id}" title="Breaks the terms">Violation</button>
       </div></div>`);
     return;
   }

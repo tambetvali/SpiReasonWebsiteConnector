@@ -167,6 +167,13 @@ Paste this on spireason.neocities.org, where the applet should stand:
   loading="lazy" referrerpolicy="no-referrer"></iframe>
 ```
 
+## Configuration
+
+Every secret and variable the Worker reads, with the steps to get each token, is in
+**[ENVIRONMENT.md](ENVIRONMENT.md)**. Nothing has to be set for the site, the chat, the sockets,
+the presence and the MCP surfaces to work; the identity providers and the OpenAI moderation key are
+what turn on sign-in and enforced violations.
+
 ## Deploying to Cloudflare Workers
 
 This is the host that keeps the chat alive: real WebSockets, Durable Objects with SQLite,

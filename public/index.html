@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="/img/laegna.png" />
 <meta property="og:title" content="LaeGOS Connector — Laegna &amp; Spireason" />
 <meta property="og:image" content="/img/laegna.png" />
-<meta name="theme-color" content="#6d4bb0" />
+<meta name="theme-color" content="#101a2e" />
 <style>
   :root {
     --ink: #16121c; --paper: #f7f4ee; --muted: #6b6478; --line: #d9d2c7;
@@ -17,8 +17,9 @@
     --ok: #2f6d4f;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --ink: #ece7dd; --paper: #14111a; --muted: #a49cb4; --line: #322b3d;
-            --yang: #ece7dd; --yin: #4a4356; --accent: #b39df0; --warn: #ff7a70; --soft: #1f1a28; --ok: #7fc9a3; }
+    /* Borrowed from the SpiReason Edition Magic Book: lapis ground, gold rule, parchment ink. */
+    :root { --ink: #f2e6c8; --paper: #101a2e; --muted: #b9a878; --line: #4a3a1e;
+            --yang: #e8c76a; --yin: #4a5470; --accent: #e8c76a; --warn: #ff8a70; --soft: #16233c; --ok: #8fd3a8; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--paper); color: var(--ink);
@@ -27,6 +28,9 @@
   header.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
                padding: 14px 20px; border-bottom: 1px solid var(--line);
                background: linear-gradient(180deg, var(--soft), transparent); }
+  @media (prefers-color-scheme: dark) {
+    header.top h1 { color: var(--yang); text-shadow: 0 0 18px rgba(232, 199, 106, .25); }
+  }
   header.top h1 { font-size: 17px; margin: 0; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
   header.top h1 img { width: 30px; height: auto; display: block; }
   .hero { display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap;
@@ -52,6 +56,7 @@
   .hex { text-align: center; font-size: 12px; color: var(--muted); }
   .hex .lines { display: inline-block; margin-bottom: 2px; }
   .line { height: 4px; width: 30px; margin: 3px 0; background: var(--yang); }
+  @media (prefers-color-scheme: dark) { .line { box-shadow: 0 0 6px rgba(232, 199, 106, .45); } }
   .line.yin { background: linear-gradient(90deg, var(--yin) 0 12px, transparent 12px 18px, var(--yin) 18px 30px); }
   .who { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .who img.avatar { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }

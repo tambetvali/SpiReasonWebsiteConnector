@@ -44,7 +44,21 @@
   .providers button:disabled { opacity: .45; cursor: not-allowed; }
   main { display: grid; grid-template-columns: 1fr 400px; gap: 20px; padding: 20px; max-width: 1240px; margin: 0 auto; }
   @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
-  section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; position: relative; overflow: hidden; }
+  /* Clipped from one ornament sheet (public/img/ui/ornaments.svg), so the UI is drawn, not loaded. */
+  section::before, section::after {
+    content: ""; position: absolute; width: 92px; height: 92px; pointer-events: none; opacity: .55;
+    background-image: url("/img/ui/ornaments.svg");
+    background-size: 1024px 1024px;          /* the sheet at its own scale */
+  }
+  section::before { top: -14px; left: -14px; background-position: -6px -6px; }
+  section::after { bottom: -14px; right: -14px; background-position: -934px -934px; transform: rotate(180deg); }
+  @media (prefers-color-scheme: light) { section::before, section::after { opacity: .35; filter: sepia(.3); } }
+  h2::after { content: ""; display: block; height: 7px; margin: 4px 0 2px; max-width: 180px; opacity: .5;
+    background-image: url("/img/ui/ornaments.svg"); background-size: 1024px 1024px;
+    background-position: -40px -712px; }          /* the divider band of the sheet */
+  .medallion { width: 34px; height: 34px; flex: 0 0 auto; background-image: url("/img/ui/ornaments.svg");
+    background-size: 1024px 1024px; background-position: -740px -40px; border-radius: 50%; }
   section h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   select, input[type=text], textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line);
@@ -67,7 +81,11 @@
   .bit.on { background: var(--yang); color: var(--paper); border-color: var(--yang); }
   .bit.flag-on { background: var(--soft); color: var(--ink); border-style: dashed; }
   .bit.violation { background: var(--warn); color: #fff; border: 0; }
-  #chatFrame { width: 100%; height: 660px; border: 1px solid var(--line); border-radius: 12px; }
+  /* One height for the chat widget everywhere: tall enough for the log, the composer always inside. */
+  #chatFrame, #roomFrame { width: 100%; height: 620px; min-height: 420px; max-height: 72vh;
+    border: 1px solid var(--line); border-radius: 12px; display: block; background: var(--paper); }
+  @media (max-width: 960px) { #chatFrame, #roomFrame { height: 70vh; } }
+  .frame-wrap { display: flex; flex-direction: column; min-height: 0; }
   .hint { color: var(--muted); font-size: 13px; }
   dialog { border: 1px solid var(--line); border-radius: 14px; padding: 18px; max-width: 560px; background: var(--paper); color: var(--ink); }
   .book { border-top: 1px solid var(--line); padding: 8px 0; }
@@ -101,6 +119,9 @@
   .action.view .glyph { color: var(--ok); }
   .action.edit .glyph { color: var(--accent); }
   .action:hover { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232,199,106,.18); }
+  .popup-band { height: 12px; margin: -18px -18px 12px; border-radius: 14px 14px 0 0;
+    background-image: url("/img/ui/ornaments.svg"); background-size: 1024px 1024px;
+    background-position: -40px -884px; opacity: .7; }   /* the lattice band of the sheet */
   .endpoint { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all;
     background: var(--soft); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; }
   .room { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -117,7 +138,7 @@
 </head>
 <body>
 <header class="top">
-  <h1><img src="/img/laegna-small.png" alt="" width="30" height="33" />LaeGOS Connector</h1>
+  <h1><span class="medallion" role="img" aria-label="Laegna &amp; SpiReason"></span>LaeGOS Connector</h1>
   <span class="hint">for spireason.neocities.org</span>
   <span class="spacer"></span>
   <div class="providers" id="providers"></div>
@@ -149,7 +170,7 @@
         <p class="hint">Now, in the last 10 minutes, hour, 6 hours and 24 hours. Anonymous visitors are asked once and the answer is remembered for a day.</p>
         <div id="onlineHome" class="hint">Loading…</div>
       </div>
-      <div>
+      <div class="frame-wrap">
         <h2>Chat</h2>
         <iframe id="chatFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
         <div class="row" style="margin-top:8px">
@@ -187,7 +208,7 @@
         </div>
         <p class="hint">A channel's owner adds topics inside it; the bot joins every channel it is told about.</p>
       </div>
-      <div>
+      <div class="frame-wrap">
         <iframe id="roomFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
         <div class="row" style="margin-top:8px"><a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab &#8599;</a></div>
       </div>
@@ -291,6 +312,7 @@
 </dialog>
 
 <dialog id="endpointDialog">
+  <div class="popup-band" aria-hidden="true"></div>
   <h2 style="margin-top:0" id="endpointTitle">Endpoint</h2>
   <p class="hint" id="endpointNote"></p>
   <div class="endpoint" id="endpointUrl"></div>

@@ -163,7 +163,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       rings: this.rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })),
       online,
       // Three numbers, so a visitor can tell a busy room from a room full of idle tabs.
-      counts: { humans: sure, guesses: online.length - sure - bots, bots, total: online.length },
+      // `guests` is the name the page reads; `guesses` is kept for anything that already asks for it.
+      counts: { humans: sure, guests: online.length - sure - bots, guesses: online.length - sure - bots,
+                bots, total: online.length },
       anonymousCount: online.filter((o) => o.anonymous).length,
     };
   }
@@ -177,7 +179,10 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       "INSERT INTO messages (id, room, author, display, body, created_at, flag) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id, room, author, display || "Anonymous", text, Date.now(), flags & 63,
     );
-    return { id, room, author, display: display || "Anonymous", body: text, createdAt: Date.now(), flags: flags & 63 };
+    // `at` and `text` are the two names everything else reads; `body` and `createdAt` are kept for the
+    // older callers, so one message has one shape wherever it is shown.
+    return { id, room, author, display: display || "Anonymous", body: text, text,
+             at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
   }
 
   history(room, { window = 86400, sort = "time", hideFlags = true, limit = 100 } = {}) {
@@ -186,7 +191,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
       room, since, Math.min(limit * 4, 500),
     ).toArray();
-    let list = rows.map((m) => ({ ...m, flags: m.flag || 0 }));
+    let list = rows.map((m) => ({ ...m, text: m.body, at: m.created_at, flags: m.flag || 0 }));
     if (hideFlags) list = list.filter((m) => !(m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS)) && !(m.flags & FLAGS.VIOLATION));
     if (sort === "interest" || sort === "trust" || sort === "verification") {
       const weight = (m) => {
@@ -336,7 +341,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       case "/rooms": return json(this.rooms());
       case "/post": {
         this.drain();
-        const saved = this.post({ room: body.room || "lobby", ...body });
+        // `body.text` is what the page sends; `body.body` is what the socket uses. One message.
+        const saved = this.post({ room: body.room || "lobby", author: body.author, display: body.display,
+          body: body.text || body.body, flags: body.flags || 0 });
         if (!saved.error) await this.broadcast({ type: "message", message: saved });
         return json(saved, saved.error ? 400 : 200);
       }

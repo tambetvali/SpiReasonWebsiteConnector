@@ -15,9 +15,10 @@
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--paper); color: var(--ink);
          font: 14px/1.5 ui-serif, Georgia, serif; }
-  /* One bar, one line, exactly its own height: no wrap, no scroll, nothing to drag. */
-  header { flex: 0 0 auto; padding: 0 10px; height: 38px; border-bottom: 1px solid var(--line);
-           display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; overflow: hidden; }
+  /* One bar. It wraps into a second line when the window is narrow, so no control is ever clipped
+     and none is ever unreachable: the height grows, the layout stays the same. */
+  header { flex: 0 0 auto; padding: 4px 10px; min-height: 38px; border-bottom: 1px solid var(--line);
+           display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow: visible; }
   header b { font-size: 14px; display: flex; align-items: center; gap: 6px; }
   header b img { width: 20px; height: auto; display: block; }
   /* The same ornament sheet, clipped: a gold rule under the header and a lattice band in the composer. */
@@ -29,8 +30,8 @@
   form::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; opacity: .3;
     background-image: url("/img/ui/ornaments.svg"); background-size: 1024px 1024px;
     background-position: -40px -884px; pointer-events: none; }
-  .rings { display: flex; gap: 6px; flex-wrap: nowrap; font-size: 12px; color: var(--muted);
-           min-width: 0; overflow: hidden; white-space: nowrap; }
+  .rings { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted);
+           min-width: 0; }
   .rings span { flex: 0 0 auto; }
   header .controls { flex: 0 0 auto; }
   /* Who is here, named: a thin strip that scrolls sideways instead of taking height. */
@@ -43,7 +44,7 @@
   header b { flex: 0 0 auto; }
   .rings span { border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
   .rings .now { border-color: var(--accent); color: var(--accent); }
-  .controls { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   select { font: inherit; font-size: 12px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 8px;
            background: var(--paper); color: var(--ink); }
   /* The one growing part: everything else keeps its own height, so the composer is always in view. */
@@ -93,6 +94,10 @@
             border-top: 1px solid var(--line); background: linear-gradient(180deg, transparent, var(--soft)); }
   .signin.on { display: flex; }
   .signin .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  /* The sign-in row wraps and its boxes keep a usable width, so the button is never pushed out. */
+  .signin form { display: flex; gap: 6px; flex-wrap: wrap; }
+  .signin form input { flex: 1 1 130px; min-width: 0; }
+  .signin form button { flex: 0 0 auto; }
   .signin .hint { margin: 0; }
   /* A provider is a button you can see: raised, bordered, with a glowing dot and a pointer. */
   .signin a.provider { display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
@@ -105,7 +110,8 @@
   .signin a.provider:active { transform: translateY(1px); }
   .signin a.provider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .signin a.provider .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-  #say { flex: 0 0 auto; align-items: center; gap: 6px; }
+  #say { flex: 0 0 auto; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #say #body { flex: 1 1 140px; min-width: 0; }
   #say .avatar { width: 26px; height: 26px; padding: 0; border-radius: 50%; flex: 0 0 auto;
                  display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
                  overflow: hidden; background: var(--soft); }
@@ -115,14 +121,15 @@
   #say .door { flex: 0 0 auto; padding: 3px 6px; border: 1px solid var(--line); border-radius: 7px;
                font-size: 13px; text-decoration: none; color: var(--ink); line-height: 1.2; }
   #say .door:hover { border-color: var(--accent); color: var(--accent); }
-  .counts { display: inline-flex; gap: 8px; font-size: 12px; color: var(--muted); }
+  .grow { flex: 1 1 auto; min-width: 0; }
+  .counts { display: inline-flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .counts span { white-space: nowrap; }
   .one.more { color: var(--muted); }
   /* Your name and picture: a row in the composer, shown only when there is an account behind them. */
   .meRow { display: none; flex: 0 0 auto; align-items: center; gap: 6px; padding: 4px 10px;
-           border-top: 1px solid var(--line); }
+           border-top: 1px solid var(--line); flex-wrap: wrap; }
   .meRow.on { display: flex; }
-  .meRow input[type=text] { flex: 1; min-width: 0; }
+  .meRow input[type=text] { flex: 1 1 140px; min-width: 0; }
   .meRow .pick { flex: 0 0 auto; padding: 3px 7px; border: 1px solid var(--line); border-radius: 7px;
                  cursor: pointer; font-size: 13px; line-height: 1.2; }
   .meRow .pick:hover { border-color: var(--accent); }
@@ -161,7 +168,7 @@
     </select>
     <button id="hideFlags" title="Boring and suspicious messages are hidden by default">Hide flags</button>
   </div>
-  <span style="flex:1"></span>
+  <span class="grow"></span>
   <span class="counts" id="counts" title="people, guesses, bots"></span>
   <span class="hint" id="whoami">anonymous</span>
 </header>
@@ -207,6 +214,16 @@ const BIT = { trust: 4, verified: 2, interesting: 1 };
 let identity = { user: null, display: "Anonymous" };
 let signInTried = false;   // the second ask gets a fresh letter, not the rate-limit answer
 let ws;
+
+function anonName() {
+  try {
+    const saved = localStorage.getItem("laegos_anon_name");
+    if (saved) return saved;
+    const name = "Anonymous " + (1 + Math.floor(Math.random() * 900));
+    localStorage.setItem("laegos_anon_name", name);
+    return name;
+  } catch { return "Anonymous"; }
+}
 
 function consentState() {
   try {
@@ -273,6 +290,165 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
+
+// ---- the room -----------------------------------------------------------------------------------
+// One WebSocket carries everything: the history on connect, each new message, each vote. A post also
+// goes over HTTP so the answer is immediate even if the socket is still opening.
+
+const ROOM_KEY = "laegos_room";
+function currentRoom() {
+  const asked = new URLSearchParams(location.search).get("room");
+  if (asked) return asked;
+  try { return localStorage.getItem(ROOM_KEY) || "lobby"; } catch { return "lobby"; }
+}
+
+function escapeHtml(text) {
+  return String(text == null ? "" : text).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function when(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// A message: who, when, what, and the two votes folded into one button each.
+function messageNode(m) {
+  const el = document.createElement("div");
+  el.className = "msg" + (m.violation ? " violation" : "");
+  el.dataset.id = m.id;
+  const who = m.display || m.author || "visitor";
+  el.innerHTML =
+    `<span class="who">${escapeHtml(who)}</span><span class="when">${when(m.at)}</span>` +
+    (m.violation ? ` <span class="flag">violation</span>` : "") +
+    (m.boring ? ` <span class="flag">boring</span>` : "") +
+    (m.suspicious ? ` <span class="flag">suspicious</span>` : "") +
+    ` <span class="votes"><button type="button" class="pos" title="Accept">Accept</button>` +
+    `<button type="button" class="report" title="Report">Report</button></span>` +
+    `<div class="body">${escapeHtml(m.text)}</div>`;
+  el.querySelector(".pos").onclick = () => vote(m.id, "interesting", 1);
+  el.querySelector(".report").onclick = () => vote(m.id, "interesting", -1);
+  return el;
+}
+
+function addMessage(m, atTop) {
+  const log = $("#log");
+  if (!m || !m.id || log.querySelector(`[data-id="${CSS.escape(String(m.id))}"]`)) return;
+  const node = messageNode(m);
+  if (atTop) log.insertBefore(node, log.firstChild); else log.appendChild(node);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function vote(target, axis, value) {
+  if (!identity.user) { $("#signin").classList.add("on"); return; }
+  try {
+    await fetch("/api/chat/vote", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: currentRoom(), target, axis, value, voter: identity.user }),
+    });
+  } catch { /* the socket will bring the truth */ }
+}
+
+function renderPresence(p) {
+  const rings = $("#rings");
+  if (rings && p && p.counts) {
+    const c = p.counts;
+    rings.innerHTML = RINGS.map(([secs, label]) =>
+      `<span title="${escapeHtml(label)}">${Number(c[String(secs)] || c[secs] || 0)}</span>`).join("");
+  }
+  const counts = $("#counts");
+  if (counts && p && p.counts) {
+    counts.innerHTML =
+      `<span title="people">&#128100; ${Number(p.counts.humans || 0)}</span>` +
+      `<span title="guesses">&#10067; ${Number(p.counts.guests || 0)}</span>` +
+      `<span title="bots">&#129302; ${Number(p.counts.bots || 0)}</span>`;
+  }
+  const here = $("#here");
+  if (here && p) {
+    // Names are for the registered only. An anonymous visitor is a number in the counts, not a name.
+    const named = (p.online || []).filter((o) => !o.anonymous);
+    here.innerHTML = named.map((o) =>
+      `<span class="one${identity.user && o.user === identity.user ? " me" : ""}">${escapeHtml(o.name || o.display || "user")}</span>`).join("");
+    here.classList.toggle("on", named.length > 0);
+  }
+}
+
+async function requestPresence() {
+  try {
+    const res = await fetch("/api/chat/presence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: currentRoom(), viewer: identity.user, show: identity.presenceVisible !== false }),
+    });
+    renderPresence(await res.json());
+  } catch { /* keep the last numbers */ }
+}
+
+async function requestHistory() {
+  const win = $("#window") ? $("#window").value : "3600";
+  try {
+    const res = await fetch("/api/chat/history", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: currentRoom(), window: Number(win) }),
+    });
+    const data = await res.json();
+    const log = $("#log");
+    log.innerHTML = "";
+    const list = (data.messages || data.history || []).slice().sort((a, b) => (a.at || 0) - (b.at || 0));
+    for (const m of list) addMessage(m, false);
+    if (!list.length) log.innerHTML = `<p class="hint">No messages in this window yet. Say something.</p>`;
+  } catch { /* the socket will bring them */ }
+}
+
+async function sendMessage(e) {
+  if (e) e.preventDefault();
+  const box = $("#body");
+  const text = box.value.trim();
+  if (!text) return;
+  if (!identity.user) { $("#signin").classList.add("on"); return; }
+  box.value = "";
+  try {
+    const res = await fetch("/api/chat/post", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: currentRoom(), text, author: identity.user, display: identity.display }),
+    });
+    const data = await res.json();
+    if (data && data.id) addMessage({ ...data, display: identity.display }, false);
+    else box.value = text;   // refused: the words are not lost
+  } catch {
+    box.value = text;
+  }
+}
+
+function connect() {
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  try {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const q = new URLSearchParams({ room: currentRoom() });
+    if (identity.user) { q.set("user", identity.user); q.set("display", identity.display || ""); }
+    ws = new WebSocket(`${scheme}://${location.host}/ws?${q}`);
+    ws.onmessage = (event) => {
+      let data = {};
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.type === "hello") {
+        const log = $("#log");
+        log.innerHTML = "";
+        const list = (data.history || []).slice().sort((a, b) => (a.at || 0) - (b.at || 0));
+        for (const m of list) addMessage(m, false);
+        requestPresence();
+      } else if (data.type === "message" && data.message) {
+        addMessage(data.message, false);
+        requestPresence();
+      } else if (data.type === "presence") {
+        renderPresence(data);
+      }
+    };
+    ws.onclose = () => { ws = null; setTimeout(connect, 4000); };
+    ws.onerror = () => { try { ws.close(); } catch { /* closed */ } };
+  } catch { setTimeout(connect, 4000); }
+}
+
+$("#say").addEventListener("submit", sendMessage);
+
 // Sign-in: an address, a password, and one line under them. A password signs you in; no password
 // (or a wrong one) sends a link, and the answer never says whether the address is registered.
 async function signInNow(e) {

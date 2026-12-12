@@ -354,6 +354,31 @@ export class NodeChat {
       case "/presence": return json(this.presence(state, body.room || "lobby"));
       case "/history": return json(await this.history(body.room || "lobby", body));
       case "/rooms": return json(state.rooms || []);
+      // A name the visitor chose: it replaces "Anonymous N" wherever they appear, and it is also
+      // their proof of presence — a named visitor is someone who is here now.
+      case "/name": {
+        const state = await this.state();
+        const id = String(body.id || "");
+        const name = String(body.name || "").trim().slice(0, 32);
+        if (!id || !name) return json({ error: "id and name are required" }, 400);
+        const room = body.room || "lobby";
+        state.presence[id] = { ...(state.presence[id] || {}), room, at: now(), anonymous: 0, display: name };
+        await this.save(state);
+        return json({ ok: true, name });
+      }
+      case "/post": {
+        const saved = await this.post(body.room || "lobby", { author: body.author, display: body.display, body: body.text || body.body });
+        if (!saved.error) this.broadcast(body.room || "lobby", { type: "message", message: saved });
+        return json(saved, saved.error ? 400 : 200);
+      }
+      case "/vote": {
+        const state2 = await this.state();
+        const target = String(body.target || "");
+        const value = Number(body.value) >= 0 ? 1 : -1;
+        for (const m of state2.messages) if (m.id === target) m.votes = Number(m.votes || 0) + value;
+        await this.save(state2);
+        return json({ ok: true, target, value });
+      }
       default: return json({ error: "unknown chat route", path }, 404);
     }
   }
@@ -390,6 +415,7 @@ export class NodeChat {
   presence(state, room) {
     const rings = [600, 3600, 21600, 86400];
     const buckets = rings.map(() => 0);
+    const counts = { humans: 0, guests: 0, bots: 0, total: 0 };
     const online = [];
     const t = now();
     for (const [id, p] of Object.entries(state.presence)) {
@@ -398,9 +424,18 @@ export class NodeChat {
       if (age > rings[rings.length - 1]) continue;
       const idx = rings.findIndex((r) => age <= r);
       if (idx >= 0) buckets[idx] += 1;
-      online.push({ user: p.anonymous ? null : id, name: p.display || (p.anonymous ? "Anonymous" : id), age: Math.round(age) });
+      online.push({ user: p.anonymous ? null : id, name: p.display || (p.anonymous ? "Anonymous" : id),
+                    anonymous: Boolean(p.anonymous), age: Math.round(age) });
     }
-    return { now: buckets[0], rings: rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })), online };
+    // Three numbers, the same as the Worker's: people, guesses, bots. A named visitor is a person.
+    for (const o of online) {
+      counts.total += 1;
+      if (/bot|spireason|laegna/i.test(o.name || "")) counts.bots += 1;
+      else if (!o.anonymous || (o.name && !/^Anonymous/.test(o.name))) counts.humans += 1;
+      else counts.guests += 1;
+    }
+    return { now: buckets[0], rings: rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })),
+             online, counts };
   }
 
   async history(room, { window = 3600, sort = "time", hideFlags = true, limit = 100 } = {}) {
@@ -422,8 +457,10 @@ export class NodeChat {
   async post(room, { author, display, body, flags = 0 }) {
     if (flags & FLAGS.VIOLATION) return { error: "blocked: violation (enforced)" };
     const state = await this.state();
+    const text = String(body || "").slice(0, 4000);
+    const at = now();
     const message = { id: newId("m"), room, author, display: display || "Anonymous",
-                      body: String(body || "").slice(0, 4000), created_at: now(), flags: flags & 63, votes: 0 };
+                      body: text, text, at, created_at: at, flags: flags & 63, votes: 0 };
     if (!message.body.trim()) return { error: "empty message" };
     state.messages.push(message);
     state.messages = state.messages.slice(-5000);

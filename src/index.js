@@ -184,6 +184,31 @@ export default {
           case "/api/email/start": return signIn(request, env, body);
           case "/api/password/login": return signIn(request, env, body);
           case "/api/password/start": return signIn(request, env, body);
+          // The chat, over plain HTTP: the page uses these so a message never depends on the socket.
+          case "/api/chat/presence": {
+            const who = me || body.viewer || null;
+            const shown = body.show !== false;
+            if (who && shown) {
+              // Asking who is here is itself proof of being here: a signed-in visitor shows up at once.
+              const user = await reg(env, "/user", { id: who });
+              const name = (user && (user.display || user.handle)) || who;
+              await chatApi(env, "/name", { id: who, name, room: body.room || "lobby" });
+            }
+            return json(await chatApi(env, "/presence", { room: body.room || "lobby", viewer: who }));
+          }
+          case "/api/chat/history": return json(await chatApi(env, "/history", { room: body.room || "lobby", window: body.window || 3600 }));
+          case "/api/chat/post": {
+            if (!me) return json({ error: "sign in first" }, 401);
+            const user = await reg(env, "/user", { id: me });
+            const display = body.display || (user && (user.display || user.handle)) || me;
+            const saved = await chatApi(env, "/post", { ...body, room: body.room || "lobby", author: me, display });
+            if (saved && saved.error && !saved.id) return json(saved, 400);
+            return json(saved);
+          }
+          case "/api/chat/vote": {
+            if (!me) return json({ error: "sign in first" }, 401);
+            return json(await chatApi(env, "/vote", { ...body, voter: me }));
+          }
           case "/api/me": return json(session ? await reg(env, "/user", { id: session.id }) : { error: "anonymous" });
           case "/api/own-view": {
             // The one control a user cannot switch off: an enforced violation.

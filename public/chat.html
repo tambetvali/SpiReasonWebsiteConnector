@@ -169,8 +169,8 @@ async function identify() {
     }
   } catch { /* stay anonymous */ }
   $("#signin").classList.add("on");
-  identity = { user: null, display: "Anonymous", anonymous: true, presenceVisible: consentState() };
-  $("#whoami").textContent = "anonymous";
+  identity = { user: null, display: anonName(), anonymous: true, presenceVisible: consentState() };
+  $("#whoami").textContent = identity.display;
   $("#signin").classList.add("on");
   $("#say").style.display = "none";
   if (identity.presenceVisible === null) $("#consent").classList.add("on");
@@ -178,6 +178,16 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
+// This browser's own anonymous name, kept so a returning visitor is the same person and a
+// second visitor in another tab is a different one.
+function anonName() {
+  try {
+    let n = localStorage.getItem("laegos.anonName");
+    if (!n) { n = "Visitor " + Math.random().toString(36).slice(2, 6); localStorage.setItem("laegos.anonName", n); }
+    return n;
+  } catch { return "Visitor"; }
+}
+
 function renderSignIn(providers) {
   const bar = $("#signinButtons");
   if (!bar) return;

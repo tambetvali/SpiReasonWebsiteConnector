@@ -201,9 +201,34 @@ function linkLetter(url, fresh) {
 }
 
 function originOf(request, env) {
+  // PUBLIC_ORIGIN wins: a letter must never carry the address of whatever machine wrote it. A
+  // loopback or private address is refused outright, because a link to 127.0.0.1 opens nothing
+  // for the person who receives it.
+  const fixed = String(env.PUBLIC_ORIGIN || "").replace(/\/+$/, "");
+  if (fixed && !isPrivate(fixed)) return fixed;
   const url = new URL(request.url);
-  const host = env.PUBLIC_ORIGIN || url.origin;
-  return String(host).replace(/\/+$/, "");
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
+  const proto = request.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  const origin = `${proto}://${host}`;
+  if (isPrivate(origin)) {
+    console.error(`[mail] no PUBLIC_ORIGIN set and the request came from ${origin}: a letter would carry a link nobody else can open`);
+  }
+  return origin;
+}
+
+// 127.0.0.1, localhost, 0.0.0.0, ::1, 192.168.x, 10.x, 172.16–31.x — an address that means "this
+// computer", never "the site".
+function isPrivate(origin) {
+  let host = "";
+  try { host = new URL(origin).hostname.replace(/^\[|\]$/g, ""); } catch { return true; }
+  if (!host) return true;
+  if (host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
+  if (/^127\./.test(host)) return true;
+  if (/^10\./.test(host)) return true;
+  if (/^192\.168\./.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+  if (/\.local$/.test(host)) return true;
+  return false;
 }
 
 // ---- signing in ---------------------------------------------------------------------------------

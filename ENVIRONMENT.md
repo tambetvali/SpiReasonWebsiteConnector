@@ -470,7 +470,7 @@ Worker runs with the defaults.
 | `BOT_NAME` | `Laegna SpiReason bot` | name of the always-verified bot account |
 | `PRESENCE_RINGS` | `600,3600,21600,86400` | presence rings in seconds: 10 min, 1 hour, 6 hours, 24 hours |
 | `MODERATION_DAILY_LIMIT` | `400` | paid moderation calls allowed per UTC day |
-| `PUBLIC_ORIGIN` | empty | set to `https://spireasonwebsiteconnector.tambetvali.workers.dev` so manifest and OpenAPI links are absolute |
+| `PUBLIC_ORIGIN` | `https://spireasonwebsiteconnector.tambetvali.workers.dev` (set in `wrangler.toml`) | the site's own public address. **The sign-in letters take their link from it**, so it must be the deployed address and never localhost. When the domain changes, change this one line. |
 
 ---
 

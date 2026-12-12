@@ -33,6 +33,9 @@ tag = "v1"
 new_sqlite_classes = ["Registry", "ChatRoom", "SpamGate"]
 
 [vars]
+# The site's own public address. The letters this Worker mails take their sign-in link from it, so
+# it must be the real one — never localhost. Change it when the domain changes.
+PUBLIC_ORIGIN = "https://spireasonwebsiteconnector.tambetvali.workers.dev"
 SITE_TITLE = "LaeGOS Connector"
 BOT_NAME = "Laegna SpiReason bot"
 # Presence rings in seconds: 10 minutes, 1 hour, 6 hours, 24 hours.

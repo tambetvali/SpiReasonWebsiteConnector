@@ -1,3 +1,7 @@
+# Cloudflare Workers: the long-lived host choice — real WebSockets, SQLite Durable Objects,
+# unlimited static assets, free tier with no card. Deploy with `npx wrangler deploy`
+# (or `npm i -g wrangler && wrangler deploy`) after `wrangler login`.
+# Not deployed yet: nothing on this machine is logged in to Cloudflare.
 name = "laegos-connector"
 main = "src/index.js"
 compatibility_date = "2026-11-01"

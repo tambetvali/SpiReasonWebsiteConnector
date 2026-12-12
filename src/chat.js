@@ -185,21 +185,29 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
              at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
   }
 
-  history(room, { window = 86400, sort = "time", hideFlags = true, limit = 100 } = {}) {
+  history(room, { window = 86400, sort = "time", filter = "none", hideFlags, limit = 100 } = {}) {
     const since = Date.now() - window * 1000;
     const rows = this.sql.exec(
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
       room, since, Math.min(limit * 4, 500),
     ).toArray();
     let list = rows.map((m) => ({ ...m, text: m.body, at: m.created_at, flags: m.flag || 0 }));
-    if (hideFlags) list = list.filter((m) => !(m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS)) && !(m.flags & FLAGS.VIOLATION));
-    if (sort === "interest" || sort === "trust" || sort === "verification") {
-      const weight = (m) => {
-        if (sort === "interest") return (m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS)) ? 0 : 1;
-        const s = Number(m.votes || 0);
-        if (sort === "trust") return s >= 4 ? 2 : s >= 1 ? 1 : 0;
-        return s >= 2 ? 1 : 0;
-      };
+    // Two filters and no more: leave everything in, drop the doubtful, or drop the violations.
+    const keep = (m) => {
+      const flags = Number(m.flags || 0);
+      if (filter === "flags") return !(flags & (FLAGS.BORING | FLAGS.SUSPICIOUS));
+      if (filter === "violation") return !(flags & FLAGS.VIOLATION);
+      if (filter === "none") return true;
+      // Nothing said: the quiet default. An older caller that passes hideFlags: false wants all.
+      if (filter === "default" || (filter == null && hideFlags !== false)) {
+        return !(flags & (FLAGS.BORING | FLAGS.SUSPICIOUS | FLAGS.VIOLATION));
+      }
+      return true;
+    };
+    list = list.filter(keep);
+    // Significance is one number: the votes a message gathered, lifted by a message nobody flagged.
+    if (sort === "significance") {
+      const weight = (m) => Number(m.votes || 0) - ((Number(m.flags || 0) & (FLAGS.BORING | FLAGS.SUSPICIOUS)) ? 1 : 0);
       list.sort((a, b) => weight(b) - weight(a) || b.created_at - a.created_at);
     }
     return list.slice(0, limit);

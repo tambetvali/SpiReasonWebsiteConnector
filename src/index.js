@@ -196,7 +196,12 @@ export default {
             }
             return json(await chatApi(env, "/presence", { room: body.room || "lobby", viewer: who }));
           }
-          case "/api/chat/history": return json(await chatApi(env, "/history", { room: body.room || "lobby", window: body.window || 3600 }));
+          case "/api/chat/history": return json(await chatApi(env, "/history", {
+            room: body.room || "lobby", window: body.window || 3600,
+            // Two choices, not four: the order, and how much doubt to leave out.
+            sort: body.sort === "significance" ? "significance" : "time",
+            filter: ["none", "flags", "violation"].includes(body.filter) ? body.filter : "none",
+          }));
           case "/api/chat/post": {
             if (!me) return json({ error: "sign in first" }, 401);
             const user = await reg(env, "/user", { id: me });

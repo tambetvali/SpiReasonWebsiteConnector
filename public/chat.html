@@ -161,12 +161,14 @@
       <option value="86400">last day</option>
     </select>
     <select id="sort" title="Order">
-      <option value="time">by time</option>
-      <option value="interest">by interest</option>
-      <option value="trust">by trust</option>
-      <option value="verification">by verification</option>
+      <option value="time">in order</option>
+      <option value="significance">by significance</option>
     </select>
-    <button id="hideFlags" title="Boring and suspicious messages are hidden by default">Hide flags</button>
+    <select id="filter" title="Filter">
+      <option value="none">everything</option>
+      <option value="flags">no boring or suspicious</option>
+      <option value="violation">no violations</option>
+    </select>
   </div>
   <span class="grow"></span>
   <span class="counts" id="counts" title="people, guesses, bots"></span>
@@ -388,7 +390,9 @@ async function requestHistory() {
   try {
     const res = await fetch("/api/chat/history", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ room: currentRoom(), window: Number(win) }),
+      body: JSON.stringify({ room: currentRoom(), window: Number(win),
+        sort: $("#sort") ? $("#sort").value : "time",
+        filter: $("#filter") ? $("#filter").value : "none" }),
     });
     const data = await res.json();
     const log = $("#log");
@@ -535,12 +539,7 @@ $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);
 $("#window").onchange = requestHistory;
 $("#sort").onchange = requestHistory;
-$("#hideFlags").onclick = (e) => {
-  const on = e.target.dataset.on !== "false";
-  e.target.dataset.on = on ? "false" : "true";
-  e.target.style.opacity = on ? ".55" : "1";
-  requestHistory();
-};
+$("#filter").onchange = requestHistory;
 
 identify().then(connect);
 setInterval(requestPresence, 60000);

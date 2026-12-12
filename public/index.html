@@ -132,6 +132,21 @@
   .action.view .glyph { color: var(--ok); }
   .action.deep .glyph { color: var(--accent); }
   .action.edit .glyph { color: var(--accent); }
+  /* A plugin looks like a plugin: its own round seal, its own name, one sentence on what it does. */
+  .plug { border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px;
+          display: flex; gap: 12px; align-items: flex-start;
+          background: linear-gradient(180deg, var(--paper), var(--soft)); }
+  .plug .seal { flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%;
+                display: inline-flex; align-items: center; justify-content: center;
+                font-size: 22px; border: 2px solid currentColor; }
+  .plug.view .seal { color: var(--ok); box-shadow: 0 0 12px rgba(143,211,168,.35) inset; }
+  .plug.edit .seal { color: var(--accent); box-shadow: 0 0 12px rgba(232,199,106,.35) inset; }
+  .plug .said { flex: 1 1 auto; min-width: 0; }
+  .plug .said h3 { margin: 0 0 2px; font-size: 15px; }
+  .plug .said .kind { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .plug .said p { margin: 6px 0 0; font-size: 13px; }
+  .plug .said .addr { margin-top: 6px; }
+  .plug .actions { margin-top: 10px; }
   .action:hover { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232,199,106,.18); }
   .popup-band { height: 12px; margin: -18px -18px 12px; border-radius: 14px 14px 0 0;
     background-image: url("/img/ui/ornaments.svg"); background-size: 1024px 1024px;
@@ -288,7 +303,25 @@
 
   <section class="panel" data-panel="plugins">
     <h2>Plugins and downloaders</h2>
-    <p class="hint">Two MCP surfaces: <b>view</b> reads without a login, <b>edit</b> writes with your passport. Both speak JSON-RPC over streamable HTTP, so a provider that supports custom MCP servers can use them directly.</p>
+    <p class="hint">A plugin is a small add-on that lets an assistant you already use — ChatGPT, Claude, Copilot — read this page, or change your profile here, from that assistant's own chat window. You add it once by its address, and after that it is simply there, like an app you installed.</p>
+    <div class="plug view">
+      <span class="seal">&#9788;</span>
+      <div class="said">
+        <span class="kind">view plugin</span>
+        <h3>ChatViewPlug — the one that only reads</h3>
+        <p>It lets an assistant <b>look at this site and tell you what it sees</b>: who is in the chat right now, what was said, who is in the catalog, which link books exist. It cannot change anything, and it needs no password — a single click is enough. Use it when you want an assistant to answer questions about this page.</p>
+      </div>
+    </div>
+    <div class="plug edit">
+      <span class="seal">&#9998;</span>
+      <div class="said">
+        <span class="kind">edit plugin</span>
+        <h3>ChatEditPlug — the one that can write</h3>
+        <p>It does everything the view plugin does, and it can also <b>change things for you</b>: your status, your bits, whether your profile is shown, and a message in the chat if you allow it. It asks you to sign in first, so only you can act as you. Use it when you want to change your profile by asking, instead of clicking.</p>
+      </div>
+    </div>
+    <h3 style="margin:14px 0 6px;font-size:14px">Where to add them</h3>
+    <p class="hint">Each assistant takes a plugin by its address. Open the plugin you want, or paste the address under it into that assistant's own connector settings.</p>
     <div id="pluginCards"></div>
     <div class="card">
       <h3>Downloaders</h3>
@@ -797,10 +830,10 @@ function loadPlugins() {
       <div class="actions">
         ${c.view ? `<a class="action view" href="${escapeHtml(origin + "/ChatViewPlug")}" target="_blank" rel="noopener"
           data-endpoint="${escapeHtml(origin + "/mcp/view")}" data-mode="view" title="Open ChatViewPlug — the read-only plugin (no login)">
-          <span class="glyph">&#9788;</span><span><b>View</b><small>open it</small></span></a>` : ""}
+          <span class="glyph">&#9788;</span><span><b>ChatViewPlug</b><small>reads, no login</small></span></a>` : ""}
         ${c.edit ? `<a class="action edit" href="${escapeHtml(origin + "/ChatEditPlug")}" target="_blank" rel="noopener"
           data-endpoint="${escapeHtml(origin + "/mcp/edit")}" data-mode="edit" title="Open ChatEditPlug — the read-write plugin (takes your login)">
-          <span class="glyph">&#9998;</span><span><b>Edit</b><small>open it</small></span></a>` : ""}
+          <span class="glyph">&#9998;</span><span><b>ChatEditPlug</b><small>writes, after you sign in</small></span></a>` : ""}
         ${c.deep ? `<a class="action deep" href="${escapeHtml(c.deep)}" target="_blank" rel="noopener"
           title="Go to ${escapeHtml(c.name)}'s connector settings and add the address there">
           <span class="glyph">&#8599;</span><span><b>Connect</b><small>in ${escapeHtml(c.name)}</small></span></a>` : ""}

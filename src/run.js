@@ -438,16 +438,20 @@ export class NodeChat {
              online, counts };
   }
 
-  async history(room, { window = 3600, sort = "time", hideFlags = true, limit = 100 } = {}) {
+  async history(room, { window = 3600, sort = "time", filter, hideFlags, limit = 100 } = {}) {
     const state = await this.state();
     const since = now() - window * 1000;
     let list = state.messages.filter((m) => m.room === room && m.created_at > since);
-    if (hideFlags) list = list.filter((m) => !(m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS | FLAGS.VIOLATION)));
-    if (sort !== "time") {
-      const key = (m) => sort === "interest" ? (m.flags & FLAGS.BORING ? 0 : 1)
-        : sort === "trust" ? ((m.votes || 0) >= 4 ? 2 : (m.votes || 0) >= 1 ? 1 : 0)
-        : ((m.votes || 0) >= 2 ? 1 : 0);
-      list.sort((a, b) => key(b) - key(a) || b.created_at - a.created_at);
+    // The same two filters as the Worker: everything, no doubt, no violations. The page always says
+    // which; a caller that says nothing gets the quiet default — no doubt, no violations.
+    if (hideFlags === false) filter = "none";
+    if (filter == null) filter = "default";
+    if (filter === "default") list = list.filter((m) => !(m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS | FLAGS.VIOLATION)));
+    if (filter === "flags") list = list.filter((m) => !(m.flags & (FLAGS.BORING | FLAGS.SUSPICIOUS)));
+    if (filter === "violation") list = list.filter((m) => !(m.flags & FLAGS.VIOLATION));
+    if (sort === "significance") {
+      const weight = (m) => Number(m.votes || 0) - ((Number(m.flags || 0) & (FLAGS.BORING | FLAGS.SUSPICIOUS)) ? 1 : 0);
+      list.sort((a, b) => weight(b) - weight(a) || b.created_at - a.created_at);
     } else {
       list.sort((a, b) => a.created_at - b.created_at);
     }

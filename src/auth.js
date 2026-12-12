@@ -8,7 +8,7 @@ export const PROVIDERS = {
   microsoft: { label: "Microsoft", authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: "openid email profile", id: "MICROSOFT" },
   facebook: { label: "Facebook", authorize: "https://www.facebook.com/v19.0/dialog/oauth", token: "https://graph.facebook.com/v19.0/oauth/access_token", scope: "email public_profile", id: "FACEBOOK" },
   instagram: { label: "Instagram", authorize: "https://api.instagram.com/oauth/authorize", token: "https://api.instagram.com/oauth/access_token", scope: "user_profile", id: "INSTAGRAM" },
-  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read", id: "TWITTER", pkce: true },
+  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read", id: "X", pkce: true },
 };
 
 export function providerList(env) {
@@ -110,6 +110,7 @@ async function identify(key, token) {
     facebook: "https://graph.facebook.com/me?fields=id,name,email",
     instagram: "https://graph.instagram.com/me?fields=id,username",
     x: "https://api.twitter.com/2/users/me?user.fields=name,username",
+    twitter: "https://api.twitter.com/2/users/me?user.fields=name,username",
   };
   if (!map[key]) return {};
   const who = await (await fetch(map[key], bearer)).json();

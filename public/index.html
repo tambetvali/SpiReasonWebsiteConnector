@@ -38,7 +38,9 @@
   .hero .mark { width: 92px; height: auto; }
   .hero p { margin: 4px 0 12px; max-width: 56ch; color: var(--muted); font-size: 14px; }
   header.top .spacer { flex: 1; }
-  .providers { display: flex; gap: 8px; flex-wrap: wrap; }
+  .providers { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .providers a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .providers .glyph { font-size: 13px; line-height: 1; }
   .providers button, .btn { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer;
     border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); }
   .providers button:disabled { opacity: .45; cursor: not-allowed; }
@@ -153,8 +155,9 @@
   <h1><span class="medallion" role="img" aria-label="Laegna &amp; SpiReason"></span>LaeGOS Connector</h1>
   <span class="hint">for spireason.neocities.org</span>
   <span class="spacer"></span>
-  <div class="providers" id="providers"></div>
-  <button id="meBtn" class="btn" title="Your profile">Sign in</button>
+  <div class="providers" id="providersProfile"></div>
+  <div class="providers" id="providers" title="Sign in with a provider"></div>
+  <button id="meBtn" class="btn" title="Your profile" hidden>Profile</button>
 </header>
 <div class="hero">
   <div>
@@ -417,15 +420,27 @@ function hexHtml(u) {
   </div>`;
 }
 
+const PROVIDER_GLYPH = {
+  google: "&#9673;", github: "&#9737;", microsoft: "&#9633;",
+  facebook: "&#402;", instagram: "&#9638;", twitter: "&#120143;",
+};
+
 async function loadProviders() {
   const list = (await api("/api/providers")).filter((p) => p.enabled);
   // Only what is registered is shown: an absent provider is not a grey button, it is no button.
-  $("#providers").innerHTML = list.length
-    ? list.map((p) => `<button onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}">${p.label}</button>`).join("")
+  // Each button is a plain link to its own authorize URL, so it works with no script at all.
+  const html = list.length
+    ? list.map((p) => `<a class="btn signin-${p.key}" href="/auth/${p.key}" title="Sign in with ${p.label}">
+        <span class="glyph">${PROVIDER_GLYPH[p.key] || "&#9679;"}</span>${p.label}</a>`).join("")
     : `<span class="meta">Sign-in is not open yet. Missing: ${
         (await api("/api/whoami")).providers.filter((p) => p.hasSecret || p.hasId)
           .map((p) => (p.missing || []).join(", ") || `${p.key.toUpperCase()}_CLIENT_ID`)
           .join(", ") || "no provider keys at all"}</span>`;
+  for (const id of ["#providers", "#providersProfile"]) {
+    const box = $(id);
+    if (box) box.innerHTML = html;
+  }
+  $("#meBtn").hidden = !state.me;
 }
 
 async function loadCatalog() {
@@ -468,7 +483,8 @@ async function loadBooks() {
 async function loadMe() {
   const me = await api("/api/me");
   state.me = me && me.id ? me : null;
-  $("#meBtn").textContent = state.me ? (state.me.display || "Profile") : "Sign in";
+  $("#meBtn").textContent = state.me ? (state.me.display || "Profile") : "";
+  $("#meBtn").hidden = !state.me;
 }
 
 document.addEventListener("click", async (e) => {
@@ -549,7 +565,7 @@ $("#botVerified").onclick = async (e) => {
 };
 
 $("#meBtn").onclick = async () => {
-  if (!state.me) { $("#providers").scrollIntoView({ behavior: "smooth" }); return; }
+  if (!state.me) return;   // signed off, the button is not shown at all
   const f = $("#profileForm");
   f.display.value = state.me.display || "";
   f.status.value = state.me.status || "";

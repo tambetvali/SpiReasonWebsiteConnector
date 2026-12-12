@@ -149,7 +149,9 @@ export default {
 
       if (path.startsWith("/auth/")) {
         const parts = path.split("/").filter(Boolean); // auth, key, [callback]
-        const key = parts[1];
+        // The key the site uses, and the name people know it by: X is "twitter" inside, "x" in an
+        // address. Both work, so a link copied from either place signs in.
+        const key = parts[1] === "x" ? "twitter" : parts[1];
         if (parts[2] === "callback") return finishAuth(request, env, key);
         return startAuth(request, env, key);
       }

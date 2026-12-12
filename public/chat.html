@@ -92,11 +92,18 @@
             border-top: 1px solid var(--line); background: linear-gradient(180deg, transparent, var(--soft)); }
   .signin.on { display: flex; }
   .signin .row { display: flex; gap: 6px; flex-wrap: wrap; }
-  .signin button { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--paper); }
-  .signin button:disabled { opacity: .4; cursor: not-allowed; }
   .signin .hint { margin: 0; }
-  .signin button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); }
-  .signin button .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  /* A provider is a button you can see: raised, bordered, with a glowing dot and a pointer. */
+  .signin a.provider { display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+    padding: 8px 16px; border-radius: 999px; border: 1px solid var(--accent);
+    background: linear-gradient(180deg, var(--paper), var(--soft)); color: var(--ink);
+    text-decoration: none; cursor: pointer; font-weight: 600; letter-spacing: .01em;
+    box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 2px 8px rgba(0,0,0,.25);
+    transition: transform .06s ease, box-shadow .12s ease, border-color .12s ease; }
+  .signin a.provider:hover { border-color: var(--ink); box-shadow: 0 0 0 2px rgba(232,199,106,.25), 0 3px 12px rgba(0,0,0,.35); }
+  .signin a.provider:active { transform: translateY(1px); }
+  .signin a.provider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .signin a.provider .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   #say { flex: 0 0 auto; }
   @media (max-height: 420px) {
     header { padding: 4px 8px; }
@@ -226,7 +233,9 @@ function renderSignIn(providers) {
   // Only what is registered is offered: a provider with no keys is absent, not grey.
   const ready = providers.filter((p) => p.enabled);
   bar.innerHTML = ready.map((p) =>
-    `<button type="button" data-signin="${p.key}" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`).join("");
+    `<a class="provider" role="button" data-signin="${p.key}" href="/auth/${p.key}?back=${encodeURIComponent(
+      `/chat?room=${encodeURIComponent(currentRoom())}`)}" title="Sign in with ${p.label}">
+      <span class="dot"></span>${p.label}</a>`).join("");
   const hint = document.querySelector("#signin .hint");
   if (hint) hint.textContent = ready.length
     ? "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you."
@@ -426,7 +435,9 @@ function currentRoom() {
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-signin]");
-  if (b) { e.preventDefault(); startSignIn(b.dataset.signin); }
+  // A plain link is followed by the browser itself; the handler only covers a middle click
+  // or a browser that ignored the href.
+  if (b && !b.getAttribute("href")) { e.preventDefault(); startSignIn(b.dataset.signin); }
 });
 
 // Returned from a provider that had to leave the frame: the session is there, take it.

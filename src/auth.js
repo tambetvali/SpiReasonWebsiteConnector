@@ -10,7 +10,7 @@ export const PROVIDERS = {
   instagram: { label: "Instagram", authorize: "https://api.instagram.com/oauth/authorize", token: "https://api.instagram.com/oauth/access_token", scope: "user_profile", id: "INSTAGRAM" },
   // X calls them "Consumer Key" and "Consumer Key Secret"; to OAuth 2.0 they are the client id and
 // client secret. The Bearer Token on that page is not used here: sign-in carries the user's own token.
-  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read offline.access", id: "X", pkce: true },
+  twitter: { label: "X / Twitter", authorize: "https://x.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read offline.access", id: "X", pkce: true },
 };
 
 // A provider is ready when it has both halves. A public client (no secret, PKCE only) is

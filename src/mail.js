@@ -124,6 +124,45 @@ function parseFrom(value) {
   return m ? { name: m[1].trim() || "LaeGOS Connector", email: m[2].trim() } : { name: "LaeGOS Connector", email: String(value).trim() };
 }
 
+// The temporary-password letter: the same mechanics, different words.
+async function sendPassword(env, email, password, known) {
+  const from = env.MAIL_FROM || "LaeGOS Connector <no-reply@localhost>";
+  const provider = (env.MAIL_PROVIDER || "").toLowerCase();
+  const key = env.MAIL_API_KEY;
+  const subject = known ? "Your temporary password" : "Welcome: your temporary password";
+  const text = `${known ? "Your temporary password" : "Welcome. Your temporary password"} is ${password}.\n\n` +
+    `Type it in the password box on the site. It works for fifteen minutes; after signing in you can choose your own.`;
+  if (!provider || !key) {
+    console.log(`[mail] no provider set — temporary password for ${email}: ${password}`);
+    return { sent: false, dev: true, password };
+  }
+  const html = `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
+    <p style="margin:0 0 .6rem">${known ? "Your temporary password" : "Welcome. Your temporary password"}:</p>
+    <p style="font-size:26px;letter-spacing:.18em;font-weight:700;margin:0 0 .8rem">${password}</p>
+    <p style="margin:0;color:#5a5240">Type it in the password box on the site. It works for fifteen minutes;
+    after signing in you can choose your own.</p></div>`;
+  const send = {
+    brevo: () => fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST", headers: { "content-type": "application/json", "api-key": key },
+      body: JSON.stringify({ sender: parseFrom(from), to: [{ email }], subject, htmlContent: html, textContent: text }),
+    }),
+    resend: () => fetch("https://api.resend.com/emails", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ from, to: [email], subject, html, text }),
+    }),
+    mailersend: () => fetch("https://api.mailersend.com/v1/email", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ from: parseFrom(from), to: [{ email }], subject, html, text }),
+    }),
+  }[provider];
+  if (!send) return { sent: false, error: `unknown MAIL_PROVIDER "${provider}"` };
+  try {
+    const res = await send();
+    if (!res.ok) return { sent: false, error: `mail service said ${res.status}` };
+    return { sent: true };
+  } catch (err) { return { sent: false, error: `mail service unreachable: ${err && err.message}` }; }
+}
+
 function letterHtml(code) {
   return `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
   <p style="margin:0 0 .6rem">Your sign-in code:</p>
@@ -189,6 +228,7 @@ function safeBack(raw) {
 
 // The Registry Durable Object is where a user lives, so the password lives there too.
 async function registryFetch(env, path, body) {
+  if (!env.REGISTRY) return new Response(JSON.stringify({ error: "no registry bound" }), { status: 503 });
   const id = env.REGISTRY.idFromName("registry");
   return env.REGISTRY.get(id).fetch("https://registry" + path, {
     method: "POST",
@@ -238,6 +278,31 @@ export async function passwordLogin(request, env, body) {
       "cache-control": "no-store",
       "set-cookie": sessionCookie(makeSession(email)),
     },
+  });
+}
+
+// The simple way in: one address, one box. A temporary password is made and mailed; the visitor types
+// it in the password box. No second step, no separate form.
+export async function startPasswordLogin(request, env, body) {
+  const email = normalise(body.email);
+  if (!email) return json({ error: "That does not look like an e-mail address." }, 400);
+  const now = Date.now();
+  if (now - (lastSent.get("pw:" + email) || 0) < RESEND_AFTER) {
+    return json({ error: "A password was just sent. Wait a minute before asking again." }, 429);
+  }
+  const temp = sixDigits();
+  const hash = await hashPassword(temp);
+  const saved = await registryFetch(env, "/password", { id: email, hash, temporary: true });
+  if (!saved.ok) return json({ error: "The password could not be made." }, 502);
+  lastSent.set("pw:" + email, now);
+  const known = Boolean((await (await registryFetch(env, "/user", { id: email })).json()).created_at);
+  const result = await sendPassword(env, email, temp, known);
+  if (!result.sent && !result.dev) return json({ error: result.error || "The letter could not be sent." }, 502);
+  return json({
+    ok: true, email,
+    sent: Boolean(result.sent),
+    devPassword: result.dev ? result.password : undefined,
+    known,   // false: a new address, so the letter says "temporary password"
   });
 }
 

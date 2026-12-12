@@ -411,9 +411,12 @@ export class Registry extends DurableObject {
         case "/password": {
           const id = String(body.id || "");
           if (!id || !body.hash) return json({ error: "id and hash are required" }, 400);
-          this.sql.exec(`INSERT INTO passwd (id, hash, updated_at) VALUES (?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at`,
-            id, String(body.hash), Date.now());
+          // A temporary password is real but short-lived; `temporary` says which one it is.
+          try { this.sql.exec("ALTER TABLE passwd ADD COLUMN temporary INTEGER DEFAULT 0"); } catch { /* there */ }
+          this.sql.exec(`INSERT INTO passwd (id, hash, updated_at, temporary) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at,
+              temporary = excluded.temporary`,
+            id, String(body.hash), Date.now(), body.temporary ? 1 : 0);
           return json({ ok: true });
         }
         case "/status": return json(this.setStatus(body.id, body.status));

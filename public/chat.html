@@ -186,22 +186,23 @@
   <button type="submit">Send</button>
 </form>
 <div class="signin" id="signin">
-  <p class="hint">Sign in to speak: your e-mail, a code in your inbox, done. No password, no provider.</p>
+  <p class="hint">Sign in to speak: your e-mail, a temporary password in your inbox, done.</p>
   <form id="emailLogin" class="row" style="gap:6px;align-items:center">
     <input type="email" id="emailAddr" placeholder="you@example.com" autocomplete="email" required />
-    <button type="submit" id="emailSend">Send code</button>
+    <button type="submit" id="emailSend">Sign in</button>
   </form>
-  <form id="emailCodeForm" class="row" style="gap:6px;align-items:center;display:none">
-    <input type="text" id="emailCode" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
-    <button type="submit" id="emailVerify">Sign in</button>
-    <span class="hint" id="emailNote"></span>
+  <form id="passLogin" class="row" style="gap:6px;align-items:center;display:none">
+    <input type="password" id="tempPass" placeholder="temporary password from your e-mail" autocomplete="current-password" required />
+    <button type="submit" id="passGo">Enter</button>
   </form>
+  <p class="hint" id="passNote" style="margin:0;display:none"></p>
+  <span class="hint" id="emailNote" style="display:none"></span>
   <form id="passwordForm" class="row" style="gap:6px;align-items:center;display:none">
     <input type="password" id="pass1" placeholder="Choose a password (8+)" autocomplete="new-password" minlength="8" required />
     <input type="password" id="pass2" placeholder="Same password again" autocomplete="new-password" minlength="8" required />
     <button type="submit" id="passSave">Save password</button>
   </form>
-  <p class="hint" style="margin:0"><a id="passwordToggle" style="color:var(--accent);cursor:pointer">Sign in with a password instead</a></p>
+
   <div class="row" id="signinButtons"></div>
   <p class="hint" style="margin:0" id="signinAlt"></p>
 </div>
@@ -259,20 +260,41 @@ let emailForCode = "";
 async function askForCode(e) {
   e.preventDefault();
   const email = $("#emailAddr").value.trim();
-  const note = $("#emailNote");
-  note.textContent = "Sending…";
+  const note = $("#passNote");
+  note.style.display = "block";
+  note.textContent = "Making a temporary password…";
   try {
-    const res = await fetch("/api/email/start", {
+    const res = await fetch("/api/password/start", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
     });
     const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "Could not send the code."; return; }
+    if (!res.ok) { note.textContent = data.error || "Could not send a password."; return; }
     emailForCode = data.email;
-    $("#emailCodeForm").style.display = "flex";
+    $("#passLogin").style.display = "flex";
     note.textContent = data.sent
-      ? `Code sent to ${data.email}. It works for 15 minutes.`
-      : `No mail service is configured yet, so here is the code: ${data.devCode}`;
-    $("#emailCode").focus();
+      ? "Check your e-mail for a temporary password, then type it in the box."
+      : `No mail service is set yet, so here is the temporary password: ${data.devPassword}`;
+    $("#tempPass").focus();
+  } catch { note.textContent = "The site could not be reached."; }
+}
+
+// The password box: the temporary one, or the visitor's own after they chose it.
+async function usePassword(e) {
+  e.preventDefault();
+  const note = $("#passNote");
+  try {
+    const res = await fetch("/api/password/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: emailForCode || $("#emailAddr").value.trim(), password: $("#tempPass").value,
+        back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
+    });
+    const data = await res.json();
+    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
+    note.textContent = "Signed in.";
+    await identify();
+    connect();
+    // Signed in with a temporary password: offer a real one, once.
+    $("#passwordForm").style.display = "flex";
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -290,29 +312,6 @@ async function savePassword(e) {
     if (!res.ok) { note.textContent = data.error || "The password could not be saved."; return; }
     note.textContent = "Password saved. Next time you can sign in without a letter.";
     $("#passwordForm").style.display = "none";
-  } catch { note.textContent = "The site could not be reached."; }
-}
-
-// The password way in: address and password, nothing else.
-function showPasswordForm() {
-  $("#emailLogin").style.display = "none";
-  $("#emailCodeForm").style.display = "none";
-  $("#passwordForm").style.display = "flex";
-  $("#passwordToggle").textContent = "Use a code by e-mail instead";
-}
-
-async function passwordSignIn(e) {
-  e.preventDefault();
-  const note = $("#emailNote");
-  try {
-    const res = await fetch("/api/password/login", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: $("#emailAddr").value.trim(), password: $("#pass1").value, back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
-    });
-    const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
-    await identify();
-    connect();
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -665,17 +664,9 @@ $("#meForm").addEventListener("submit", async (e) => {
 });
 
 $("#emailLogin").addEventListener("submit", askForCode);
+$("#passLogin").addEventListener("submit", usePassword);
 $("#passwordForm").addEventListener("submit", (e) => (emailForCode ? savePassword(e) : passwordSignIn(e)));
-$("#passwordToggle").addEventListener("click", () => {
-  const onCode = $("#emailLogin").style.display !== "none";
-  if (onCode) { showPasswordForm(); $("#pass2").style.display = "none"; $("#passSave").textContent = "Sign in"; }
-  else {
-    $("#emailLogin").style.display = "flex";
-    $("#emailCodeForm").style.display = "none";
-    $("#passwordForm").style.display = "none";
-    $("#passwordToggle").textContent = "Sign in with a password instead";
-  }
-});
+
 $("#emailCodeForm").addEventListener("submit", useCode);
 
 $("#yes").onclick = () => setConsent(true);

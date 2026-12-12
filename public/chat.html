@@ -61,6 +61,8 @@
   .signin button { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--paper); }
   .signin button:disabled { opacity: .4; cursor: not-allowed; }
   .signin .hint { margin: 0; }
+  .signin button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); }
+  .signin button .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
   #say { flex: 0 0 auto; }
   @media (max-height: 420px) {
     header { padding: 4px 8px; }
@@ -167,8 +169,14 @@ function renderSignIn(providers) {
   const bar = $("#signinButtons");
   if (!bar) return;
   bar.innerHTML = providers.map((p) => p.enabled
-    ? `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}">${p.label}</button>`
-    : `<button type="button" disabled title="Not configured yet">${p.label}</button>`).join("");
+    ? `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`
+    : `<button type="button" disabled title="Needs ${p.key.toUpperCase()}_CLIENT_ID and _SECRET as Worker secrets">${p.label}</button>`).join("");
+  // Nothing configured is not a dead end: say what is missing, once, in the hint line.
+  const missing = providers.filter((p) => !p.enabled).length;
+  const hint = document.querySelector("#signin .hint");
+  if (hint) hint.textContent = missing === providers.length
+    ? "Sign in to speak. No provider is configured yet: add GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (and the others) as Worker secrets, then reload."
+    : "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you.";
 }
 
 function query() {

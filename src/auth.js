@@ -8,15 +8,18 @@ export const PROVIDERS = {
   microsoft: { label: "Microsoft", authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: "openid email profile", id: "MICROSOFT" },
   facebook: { label: "Facebook", authorize: "https://www.facebook.com/v19.0/dialog/oauth", token: "https://graph.facebook.com/v19.0/oauth/access_token", scope: "email public_profile", id: "FACEBOOK" },
   instagram: { label: "Instagram", authorize: "https://api.instagram.com/oauth/authorize", token: "https://api.instagram.com/oauth/access_token", scope: "user_profile", id: "INSTAGRAM" },
-  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read", id: "X", pkce: true },
+  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read", id: "X", pkce: true, publicClient: true },
 };
 
+// A provider is ready when it has both halves. A public client (no secret, PKCE only) is
+// ready with its id alone, so X and Instagram still work without a secret.
 export function providerList(env) {
-  return Object.entries(PROVIDERS).map(([key, p]) => ({
-    key,
-    label: p.label,
-    enabled: Boolean(env[`${p.id}_CLIENT_ID`] && env[`${p.id}_CLIENT_SECRET`]),
-  }));
+  return Object.entries(PROVIDERS).map(([key, p]) => {
+    const id = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
+    const secret = env[`${p.id}_CLIENT_SECRET`] || env[`${key.toUpperCase()}_CLIENT_SECRET`];
+    const ready = Boolean(id) && (Boolean(secret) || Boolean(p.publicClient));
+    return { key, label: p.label, enabled: ready, hasId: Boolean(id), hasSecret: Boolean(secret) };
+  });
 }
 
 function b64url(bytes) {

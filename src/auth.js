@@ -50,7 +50,10 @@ wrangler secret put ${p.id}_CLIENT_SECRET</pre>
     return new Response(body, { status: 501, headers: { "content-type": "text/html; charset=utf-8" } });
   }
   const url = new URL(request.url);
-  const state = crypto.randomUUID();
+  // Where the sign-in started: the chat page, its room, or the site. Only same-origin paths are
+  // honoured, so this can never become an open redirect.
+  const back = safeBack(url.searchParams.get("back"), key);
+  const state = `${crypto.randomUUID()}|${back}`;
   const verifier = p.pkce ? b64url(crypto.getRandomValues(new Uint8Array(32))) : null;
   const challenge = p.pkce
     ? b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))
@@ -106,7 +109,7 @@ export async function finishAuth(request, env, key) {
   return new Response(null, {
     status: 302,
     headers: {
-      location: "/?signed_in=" + encodeURIComponent(key),
+      location: returnTo(request, key),
       // Two names for one session: the page and the chat each read their own.
       "set-cookie": cookie,
       "set-cookie": `laegos_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
@@ -144,6 +147,30 @@ async function identify(key, token) {
     email: String(who.email || "").toLowerCase(),
     name: who.name || who.username || (who.data && who.data.name) || "",
   };
+}
+
+// A path on this site, and nothing else. A chat page keeps its room and its windows.
+function safeBack(raw, key) {
+  if (!raw) return key === "github" ? "/" : "/";
+  let path = String(raw);
+  try { if (/^https?:/i.test(path)) path = new URL(path).pathname + new URL(path).search; } catch { return "/"; }
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/auth/")) return "/";
+  return path;
+}
+
+// After the provider sends the code back, land where the sign-in began.
+function returnTo(request, key) {
+  const cookie = request.headers.get("cookie") || "";
+  const m = cookie.match(/laegos_state=([^;]+)/);
+  let back = "/";
+  if (m) {
+    const parts = decodeURIComponent(m[1]).split(":");
+    // key : state(uuid|back) : verifier — the state may itself hold a colon, so rebuild it.
+    const state = parts.length > 3 ? parts.slice(1, -1).join(":") : parts[1];
+    back = safeBack(state.split("|")[1], key);
+  }
+  const join = back.includes("?") ? "&" : "?";
+  return `${back}${join}signed_in=${encodeURIComponent(key)}`;
 }
 
 export function sessionOf(request) {

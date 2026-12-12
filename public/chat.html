@@ -201,6 +201,25 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
+// Sign in without leaving the chat: the provider opens in a small popup, and when it has set the
+// cookie this page reloads its own identity. A popup that never opens falls back to this tab.
+let signinWindow = null;
+let signinPoll = null;
+
+function startSignIn(key) {
+  const back = `/chat?room=${encodeURIComponent(currentRoom())}`;
+  const url = `/auth/${key}?back=${encodeURIComponent(back)}`;
+  try { signinWindow = window.open(url, "laegos-signin", "width=520,height=680"); } catch { signinWindow = null; }
+  if (!signinWindow) { location.href = url; return; }
+  clearInterval(signinPoll);
+  signinPoll = setInterval(async () => {
+    try {
+      const me = await (await fetch("/api/whoami")).json();
+      if (me && me.id) { clearInterval(signinPoll); try { signinWindow.close(); } catch {} await identify(); connect(); }
+    } catch { /* keep waiting */ }
+  }, 1500);
+}
+
 // This browser's own anonymous name, kept so a returning visitor is the same person and a
 // second visitor in another tab is a different one.
 function anonName() {
@@ -217,7 +236,7 @@ function renderSignIn(providers) {
   // Only what is registered is offered: a provider with no keys is absent, not grey.
   const ready = providers.filter((p) => p.enabled);
   bar.innerHTML = ready.map((p) =>
-    `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`).join("");
+    `<button type="button" data-signin="${p.key}" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`).join("");
   const hint = document.querySelector("#signin .hint");
   if (hint) hint.textContent = ready.length
     ? "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you."
@@ -414,6 +433,11 @@ $("#say").addEventListener("submit", async (e) => {
 function currentRoom() {
   return new URLSearchParams(location.search).get("room") || "lobby";
 }
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-signin]");
+  if (b) { e.preventDefault(); startSignIn(b.dataset.signin); }
+});
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

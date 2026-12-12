@@ -430,7 +430,7 @@ async function loadProviders() {
   // Only what is registered is shown: an absent provider is not a grey button, it is no button.
   // Each button is a plain link to its own authorize URL, so it works with no script at all.
   const html = list.length
-    ? list.map((p) => `<a class="btn signin-${p.key}" href="/auth/${p.key}" title="Sign in with ${p.label}">
+    ? list.map((p) => `<a class="btn signin-${p.key}" href="/auth/${p.key}?back=${encodeURIComponent(location.pathname + location.search + location.hash)}" title="Sign in with ${p.label}">
         <span class="glyph">${PROVIDER_GLYPH[p.key] || "&#9679;"}</span>${p.label}</a>`).join("")
     : `<span class="meta">Sign-in is not open yet. Missing: ${
         (await api("/api/whoami")).providers.filter((p) => p.hasSecret || p.hasId)

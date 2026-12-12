@@ -55,3 +55,11 @@ X_CLIENT_ID = "qFzfPdfkOmMurBGsclroPNDa5"
 #   wrangler secret put GITHUB_CLIENT_SECRET
 #   wrangler secret put X_CLIENT_SECRET
 #   wrangler secret put OPENAI_API_KEY
+
+
+# Cloudflare's own Email Service: uncomment to send the sign-in letter with no provider and no key.
+# Needs a domain on this Cloudflare account (Email Sending → Onboard Domain) and MAIL_FROM on it.
+# On the free plan it writes only to addresses verified in the account.
+# [[send_email]]
+# name = "EMAIL"
+# remote = true

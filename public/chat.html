@@ -308,7 +308,9 @@ async function askForCode(e) {
     $("#passLogin").style.display = "flex";
     note.textContent = data.sent
       ? "Check your e-mail for a temporary password, then type it in the box."
-      : `No mail service is set yet, so here is the temporary password: ${data.devPassword}`;
+      : data.hint
+        ? `Here is the temporary password: ${data.devPassword} — the letter could not be sent (${data.hint}).`
+        : `Here is the temporary password: ${data.devPassword}`;
     $("#tempPass").focus();
   } catch { note.textContent = "The site could not be reached."; }
 }

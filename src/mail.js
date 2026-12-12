@@ -124,12 +124,42 @@ function parseFrom(value) {
   return m ? { name: m[1].trim() || "LaeGOS Connector", email: m[2].trim() } : { name: "LaeGOS Connector", email: String(value).trim() };
 }
 
+// Cloudflare's own Email Service: a binding, no account anywhere else. It is the one way this site
+// can send a letter with nothing to buy and no key to paste — and on the free plan it can only write
+// to addresses the account owner has verified, which is fine for the owner and not for strangers.
+async function sendWithBinding(env, email, subject, html, text) {
+  const from = env.MAIL_FROM || "";
+  if (!from) return { sent: false, error: "MAIL_FROM is not set, so the Cloudflare binding has no sender" };
+  try {
+    await env.EMAIL.send({ to: email, from, subject, html, text });
+    return { sent: true };
+  } catch (err) {
+    const why = String((err && err.message) || err);
+    // The free plan's rule, said in words a visitor can act on.
+    if (/verif|not allowed|unauthori|destination/i.test(why)) {
+      return { sent: false, error: "on the free plan Cloudflare writes only to addresses verified in the account", binding: true };
+    }
+    return { sent: false, error: `Cloudflare Email said: ${why}`, binding: true };
+  }
+}
+
 // The temporary-password letter: the same mechanics, different words.
 async function sendPassword(env, email, password, known) {
   const from = env.MAIL_FROM || "LaeGOS Connector <no-reply@localhost>";
   const provider = (env.MAIL_PROVIDER || "").toLowerCase();
   const key = env.MAIL_API_KEY;
   const subject = known ? "Your temporary password" : "Welcome: your temporary password";
+  // Cloudflare's binding first: it needs no provider and no key, only a domain on this account.
+  if (env.EMAIL) {
+    const htmlB = `<p>${known ? "Your temporary password" : "Welcome. Your temporary password"}:</p>` +
+      `<p style="font-size:26px;letter-spacing:.18em;font-weight:700">${password}</p>` +
+      `<p>Type it in the password box on the site. It works for fifteen minutes.</p>`;
+    const textB = `${known ? "Your temporary password" : "Welcome. Your temporary password"} is ${password}. ` +
+      "Type it in the password box on the site. It works for fifteen minutes.";
+    const viaBinding = await sendWithBinding(env, email, subject, htmlB, textB);
+    if (viaBinding.sent) return viaBinding;
+    if (!env.MAIL_PROVIDER || !env.MAIL_API_KEY) return { ...viaBinding, dev: true, password, hint: viaBinding.error };
+  }
   const text = `${known ? "Your temporary password" : "Welcome. Your temporary password"} is ${password}.\n\n` +
     `Type it in the password box on the site. It works for fifteen minutes; after signing in you can choose your own.`;
   if (!provider || !key) {
@@ -302,6 +332,7 @@ export async function startPasswordLogin(request, env, body) {
     ok: true, email,
     sent: Boolean(result.sent),
     devPassword: result.dev ? result.password : undefined,
+    hint: result.dev ? (result.hint || "") : "",   // why no letter went out, in plain words
     known,   // false: a new address, so the letter says "temporary password"
   });
 }

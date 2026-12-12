@@ -40,7 +40,7 @@ password; the letter that carries it has to be sent by something.
 
 | Name | Value |
 | --- | --- |
-| `MAIL_PROVIDER` | `brevo`, `resend` or `mailersend` |
+| `MAIL_PROVIDER` | `brevo`, `resend` or `mailersend` — or leave it empty to use Cloudflare's own binding |
 | `MAIL_API_KEY` | the key from that service — **Encrypt** |
 | `MAIL_FROM` | `LaeGOS Connector <no-reply@yourdomain>` |
 
@@ -55,6 +55,21 @@ the domain) it asks for, and copy its API key:
 
 `MAIL_FROM` must be an address the service has verified. A letter from an unverified sender is dropped
 by the service, not by this site — the chat then says the letter could not be sent.
+
+**There is one way with nothing to buy.** Cloudflare's own Email Service needs no other account and no
+key — only a domain on this Cloudflare account:
+
+1. *Compute → Email Service → Email Sending* → **Onboard Domain**, pick a domain already in this
+   account. Cloudflare adds the SPF, DKIM and bounce records itself.
+2. In `wrangler.toml`, uncomment the three lines at the bottom:
+   `[[send_email]]`, `name = "EMAIL"`, `remote = true` — and deploy again.
+3. Set `MAIL_FROM` to an address on that domain. `MAIL_PROVIDER` and `MAIL_API_KEY` can stay empty.
+
+The site then sends the letter itself: the binding is tried first, and a provider is only a fallback.
+**The one catch is the free plan:** Cloudflare will only write to destination addresses verified in the
+account (*Email Service → Destination addresses*), so this is perfect for your own sign-in and for
+testing, and not yet a way to mail strangers. For strangers, either a provider from the table above, or
+the paid Cloudflare plan.
 
 **Details:** no mail account means no letters, but the site is not blocked: the temporary password is
 printed in the Worker log (*Logs → Begin log stream*) and shown on the page marked as development. That

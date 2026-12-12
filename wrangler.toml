@@ -48,13 +48,17 @@ X_CLIENT_ID = "qFzfPdfkOmMurBGsclroPNDa5"
 #   GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / FACEBOOK_CLIENT_ID / INSTAGRAM_CLIENT_ID
 # Provider connectors are OFF. Sign-in is by e-mail code (see LOGIN.md). To offer a provider again:
 # CONNECTORS = "github"   (comma-separated, or "all"; unset = none offered)
-# Mail for the sign-in code (one of brevo / resend / mailersend):
-#   wrangler secret put MAIL_API_KEY      and the plain vars MAIL_PROVIDER, MAIL_FROM below
+# Mail for the sign-in letter. Resend is the service this project uses: its key is set in the
+# Cloudflare dashboard as RESEND_API_KEY (a secret, so it never enters this public file). A provider
+# named in MAIL_PROVIDER (brevo, resend, mailersend) with MAIL_API_KEY wins over it, and MAIL_FROM
+# sets the sender — with neither, Resend's own test sender is used.
 # Moderation is Hugging Face (free): wrangler secret put HF_TOKEN
 # Secrets, never in this file:
 #   wrangler secret put GITHUB_CLIENT_SECRET
 #   wrangler secret put X_CLIENT_SECRET
 #   wrangler secret put OPENAI_API_KEY
+#   wrangler secret put RESEND_API_KEY
+#   wrangler secret put CLOUDFLARE_API_TOKEN     (with CLOUDFLARE_ACCOUNT_ID, for Email Service)
 
 
 # Cloudflare's own Email Service: uncomment to send the sign-in letter with no provider and no key.

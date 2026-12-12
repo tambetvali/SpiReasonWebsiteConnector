@@ -98,9 +98,12 @@ async function sendWithBinding(env, email, subject, html, text) {
 
 // One function, three services: the fallback when no binding is available.
 async function sendWithProvider(env, email, subject, html, text) {
-  const from = env.MAIL_FROM || "LaeGOS Connector <no-reply@localhost>";
-  const provider = (env.MAIL_PROVIDER || "").toLowerCase();
-  const key = env.MAIL_API_KEY;
+  // Resend's own test sender works with no domain: it only writes to the address the account was
+  // registered with, which is exactly what a letter to your own inbox needs.
+  const from = env.MAIL_FROM || "LaeGOS Connector <onboarding@resend.dev>";
+  // A key with no provider named is Resend: the one service this project is set up with.
+  const key = env.MAIL_API_KEY || env.RESEND_API_KEY;
+  const provider = (env.MAIL_PROVIDER || (env.RESEND_API_KEY ? "resend" : "")).toLowerCase();
   if (!provider || !key) return { sent: false, error: "no provider set" };
   const requests = {
     brevo: () => fetch("https://api.brevo.com/v3/smtp/email", {
@@ -119,7 +122,12 @@ async function sendWithProvider(env, email, subject, html, text) {
   if (!requests) return { sent: false, error: `unknown MAIL_PROVIDER "${provider}"` };
   try {
     const res = await requests();
-    if (!res.ok) return { sent: false, error: `mail service said ${res.status}` };
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      let why = body.slice(0, 200);
+      try { const j = JSON.parse(body); why = j.message || j.error || why; } catch { /* plain text */ }
+      return { sent: false, error: `${provider} said: ${String(why).slice(0, 160)}` };
+    }
     return { sent: true };
   } catch (err) {
     return { sent: false, error: `mail service unreachable: ${err && err.message}` };

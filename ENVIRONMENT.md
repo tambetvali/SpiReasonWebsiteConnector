@@ -1,4 +1,4 @@
-# Environment variables — the dashboard manual
+# External dependencies — the dashboard manual
 
 Everything is set on one page:
 
@@ -14,6 +14,21 @@ It has two sections. Use both:
 
 After saving, open `/chat` and reload. Each chapter below is complete on its own: the variables, where
 the value comes from, the traps, and how to check it worked.
+
+**Resend is the mail service this project uses**, and its key is already in the Worker as the secret
+`RESEND_API_KEY` (chapter 1). Nothing else has to be added for a letter to leave, apart from `MAIL_FROM`
+once you own a domain.
+
+**Every outside service, in one table:**
+
+| Dependency | Needed for | Free? | Variable |
+| --- | --- | --- | --- |
+| **Resend** | the sign-in letter | yes, 100 a day / 3,000 a month | `RESEND_API_KEY` (secret) |
+| Cloudflare Email Service | an alternative sender, no other account | free plan: verified addresses only; $5/mo for strangers | `EMAIL` binding or `CLOUDFLARE_API_TOKEN` |
+| Hugging Face | moderation | yes | `HF_TOKEN` |
+| MongoDB Atlas | state on Node or Vercel | yes, M0 | `MONGODB_URI` |
+| OpenAI | moderation, better calibrated | no, paid | `OPENAI_API_KEY` |
+| Google, GitHub, Microsoft, Facebook, Instagram, X | provider sign-in — **all off** | conditions attached, see the section before chapter 5 | `*_CLIENT_ID` / `*_CLIENT_SECRET` |
 
 **The order matters.** Chapters 1 and 2 are what the live site needs. Chapter 3 is the database. Chapter
 4 is an optional paid service. Chapters 5 to 10 are the six provider logins, which are **switched off**
@@ -36,13 +51,19 @@ service (chapter 1); moderation is better with a Hugging Face token (chapter 2);
 This is the one value the site needs to let people in. Sign-in is an e-mail address and a temporary
 password; the letter that carries it has to be sent by something.
 
-**Set these three:**
+**Already set: `RESEND_API_KEY`.** It is in the Worker as a secret, and the code uses it without being
+told which service it is. Two optional values shape it:
 
 | Name | Value |
 | --- | --- |
-| `MAIL_PROVIDER` | `brevo`, `resend` or `mailersend` — or leave it empty to use Cloudflare's own binding |
-| `MAIL_API_KEY` | the key from that service — **Encrypt** |
-| `MAIL_FROM` | `LaeGOS Connector <no-reply@yourdomain>` |
+| `RESEND_API_KEY` | **set** — a secret from <https://resend.com/api-keys> |
+| `MAIL_FROM` | `LaeGOS Connector <letters@yourdomain>` — optional at first: with none, Resend's own test sender `onboarding@resend.dev` is used |
+| `MAIL_PROVIDER` / `MAIL_API_KEY` | only for a different service (`brevo`, `resend`, `mailersend`); they win over `RESEND_API_KEY` |
+
+**Resend's test sender writes only to the address the Resend account was registered with.** That is the
+free rule of that service, and it is enough for your own sign-in: verify nothing, add nothing, and the
+letter arrives at that inbox. To write to anyone else, verify a domain in Resend and set `MAIL_FROM` to
+an address on it.
 
 **Where to get them:** create a free account at the service you choose, verify the sender address (or
 the domain) it asks for, and copy its API key:

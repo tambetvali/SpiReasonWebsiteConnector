@@ -13,7 +13,7 @@ const PLUGIN_ALIASES = {
   "/ChatEditPlug": "edit", "/ChatEditPlug/": "edit", "/chateditplug": "edit",
 };
 import { startAuth, finishAuth, providerList, sessionOf } from "./auth.js";
-import { startEmailLogin, verifyEmailLogin } from "./mail.js";
+import { startEmailLogin, verifyEmailLogin, setPassword, passwordLogin } from "./mail.js";
 import { ROOM_KINDS, roomId, canReadRoom, canWriteRoom, canCreateRoom } from "./store.js";
 import { extractLinks } from "./links.js";
 import { ownView, ecosystemBrief } from "./ecosystem.js";
@@ -167,6 +167,8 @@ export default {
           // Sign-in by e-mail: a code, a letter, a session. No provider involved.
           case "/api/email/start": return startEmailLogin(request, env, body);
           case "/api/email/verify": return verifyEmailLogin(request, env, body);
+          case "/api/password/set": return setPassword(request, env, body, session);
+          case "/api/password/login": return passwordLogin(request, env, body);
           case "/api/me": return json(session ? await reg(env, "/user", { id: session.id }) : { error: "anonymous" });
           case "/api/own-view": {
             // The one control a user cannot switch off: an enforced violation.

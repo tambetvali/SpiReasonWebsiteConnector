@@ -50,6 +50,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS pref (
      key TEXT PRIMARY KEY, value TEXT
    )`,
+  // A password hash, apart from the user record: the catalog never carries it.
+  `CREATE TABLE IF NOT EXISTS passwd (
+     id TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER
+   )`,
   `CREATE TABLE IF NOT EXISTS bans (
      user_id TEXT, blocked TEXT, created_at INTEGER,
      PRIMARY KEY (user_id, blocked)
@@ -398,6 +402,20 @@ export class Registry extends DurableObject {
         case "/ensure-bot": return json({ id: this.ensureBot() });
         case "/upsert": return json(this.upsertUser(body));
         case "/user": return json(this.getUser(body.id) || { error: "not found" }, body.id ? 200 : 404);
+        // The password hash for an address. It never leaves this Durable Object with the user record,
+        // so a catalog listing can never carry it.
+        case "/password/get": {
+          const row = this.sql.exec("SELECT hash FROM passwd WHERE id = ?", String(body.id || "")).toArray()[0];
+          return json(row ? { id: body.id, hash: row.hash } : { id: body.id, hash: "" });
+        }
+        case "/password": {
+          const id = String(body.id || "");
+          if (!id || !body.hash) return json({ error: "id and hash are required" }, 400);
+          this.sql.exec(`INSERT INTO passwd (id, hash, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at`,
+            id, String(body.hash), Date.now());
+          return json({ ok: true });
+        }
         case "/status": return json(this.setStatus(body.id, body.status));
         case "/bits": return json(this.setBits(body.id, body));
         case "/vote": return json(this.vote(body.target, body.voter, body.axis, body.value));

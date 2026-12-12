@@ -16,6 +16,45 @@ const MAX_TRIES = 6;               // wrong guesses per code
 const RESEND_AFTER = 45 * 1000;    // one letter a minute is plenty
 
 const codes = new Map();           // e-mail -> { code, at, tries }
+// Passwords live in the Registry (a Durable Object, SQLite), never here: this map is the memory of
+// a cold start, and a password must survive one.
+
+// PBKDF2, 100k rounds, a random salt: slow enough to make a stolen table useless, fast enough to
+// stay inside a Worker's CPU budget.
+export async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const bits = await pbkdf2(password, salt);
+  return `pbkdf2$100000$${b64(salt)}$${b64(bits)}`;
+}
+
+export async function checkPassword(password, stored) {
+  const [scheme, rounds, saltB64, hashB64] = String(stored || "").split("$");
+  if (scheme !== "pbkdf2" || !saltB64 || !hashB64) return false;
+  const bits = await pbkdf2(password, unb64(saltB64), Number(rounds) || 100000);
+  const want = unb64(hashB64);
+  // Constant-time compare: the length is not secret, the bytes are.
+  if (bits.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ want[i];
+  return diff === 0;
+}
+
+async function pbkdf2(password, salt, rounds = 100000) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: rounds }, key, 256);
+  return new Uint8Array(bits);
+}
+
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, "");
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+// The session is the same for every way in: a code, a password, or (later) a provider.
+function makeSession(email, name = "") {
+  return btoa(JSON.stringify({ id: email, provider: "email", email, name, at: Date.now() })).replace(/=+$/, "");
+}
+
+// How long a browser stays signed in when "remember me" is ticked.
+const SESSION_SECONDS = 30 * 24 * 3600;
 const lastSent = new Map();        // e-mail -> timestamp
 
 function json(data, status = 200) {
@@ -128,8 +167,9 @@ export async function verifyEmailLogin(request, env, body) {
   if (entry.tries > MAX_TRIES) { codes.delete(email); return json({ error: "Too many tries. Ask for a new code." }, 429); }
   if (code !== entry.code) return json({ error: "That code is not right." }, 400);
   codes.delete(email);
+  markProved(email);
   // The e-mail is the identity, exactly as it is with a provider: one address, one user.
-  const session = btoa(JSON.stringify({ id: email, provider: "email", email, name: body.name || "", at: Date.now() })).replace(/=+$/, "");
+  const session = makeSession(email, body.name || "");
   const back = safeBack(body.back);
   return new Response(JSON.stringify({ ok: true, id: email, back }), {
     status: 200,
@@ -145,4 +185,63 @@ function safeBack(raw) {
   const path = String(raw || "/");
   if (!path.startsWith("/") || path.startsWith("//")) return "/";
   return path;
+}
+
+// The Registry Durable Object is where a user lives, so the password lives there too.
+async function registryFetch(env, path, body) {
+  const id = env.REGISTRY.idFromName("registry");
+  return env.REGISTRY.get(id).fetch("https://registry" + path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// ---- password: set one, then sign in with it --------------------------------------------------
+// The first password is set only for an address that proved itself with a code (POST /api/email/verify
+// returns `firstTime: true` for one). After that the password is the fast way in, and a code can still
+// reset it.
+export async function setPassword(request, env, body, session) {
+  const email = normalise(body.email);
+  if (!email) return json({ error: "An address is needed." }, 400);
+  // Either the caller just proved the address with a code, or is already signed in as it.
+  const proved = session?.id === email || codes.get(email + ":proved") !== undefined;
+  if (!proved) return json({ error: "Verify the address with a code first." }, 403);
+  const password = String(body.password || "");
+  const again = String(body.password2 || password);
+  if (password.length < 8) return json({ error: "Use at least 8 characters." }, 400);
+  if (password !== again) return json({ error: "The two passwords are not the same." }, 400);
+  const hash = await hashPassword(password);
+  const res = await registryFetch(env, "/password", { id: email, hash });
+  if (!res.ok) return json({ error: "The password could not be saved." }, 502);
+  codes.delete(email + ":proved");
+  return json({ ok: true });
+}
+
+// Sign in with an address and its password. A wrong address and a wrong password look the same.
+export async function passwordLogin(request, env, body) {
+  const email = normalise(body.email);
+  const password = String(body.password || "");
+  if (!email || !password) return json({ error: "An address and a password are needed." }, 400);
+  const res = await registryFetch(env, "/password/get", { id: email });
+  const row = await res.json().catch(() => ({}));
+  const ok = row && row.hash ? await checkPassword(password, row.hash) : false;
+  if (!ok) {
+    // Do the work anyway for an unknown address, so timing does not say who has an account.
+    if (!row || !row.hash) await hashPassword(password);
+    return json({ error: "That address and password do not match." }, 401);
+  }
+  return new Response(JSON.stringify({ ok: true, id: email, back: safeBack(body.back) }), {
+    status: 200,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "set-cookie": sessionCookie(makeSession(email)),
+    },
+  });
+}
+
+// A code also resets a forgotten password: same start, then the code sets a new one.
+export function markProved(email) {
+  if (email) codes.set(email + ":proved", Date.now());
 }

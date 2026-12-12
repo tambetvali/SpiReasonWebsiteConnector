@@ -166,6 +166,12 @@
     <button type="submit" id="emailVerify">Sign in</button>
     <span class="hint" id="emailNote"></span>
   </form>
+  <form id="passwordForm" class="row" style="gap:6px;align-items:center;display:none">
+    <input type="password" id="pass1" placeholder="Choose a password (8+)" autocomplete="new-password" minlength="8" required />
+    <input type="password" id="pass2" placeholder="Same password again" autocomplete="new-password" minlength="8" required />
+    <button type="submit" id="passSave">Save password</button>
+  </form>
+  <p class="hint" style="margin:0"><a id="passwordToggle" style="color:var(--accent);cursor:pointer">Sign in with a password instead</a></p>
   <div class="row" id="signinButtons"></div>
   <p class="hint" style="margin:0" id="signinAlt"></p>
 </div>
@@ -240,6 +246,46 @@ async function askForCode(e) {
   } catch { note.textContent = "The site could not be reached."; }
 }
 
+// After the first code, choose a password: from then on signing in needs no letter.
+async function savePassword(e) {
+  e.preventDefault();
+  const note = $("#emailNote");
+  const password = $("#pass1").value;
+  try {
+    const res = await fetch("/api/password/set", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: emailForCode, password, password2: $("#pass2").value }),
+    });
+    const data = await res.json();
+    if (!res.ok) { note.textContent = data.error || "The password could not be saved."; return; }
+    note.textContent = "Password saved. Next time you can sign in without a letter.";
+    $("#passwordForm").style.display = "none";
+  } catch { note.textContent = "The site could not be reached."; }
+}
+
+// The password way in: address and password, nothing else.
+function showPasswordForm() {
+  $("#emailLogin").style.display = "none";
+  $("#emailCodeForm").style.display = "none";
+  $("#passwordForm").style.display = "flex";
+  $("#passwordToggle").textContent = "Use a code by e-mail instead";
+}
+
+async function passwordSignIn(e) {
+  e.preventDefault();
+  const note = $("#emailNote");
+  try {
+    const res = await fetch("/api/password/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: $("#emailAddr").value.trim(), password: $("#pass1").value, back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
+    });
+    const data = await res.json();
+    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
+    await identify();
+    connect();
+  } catch { note.textContent = "The site could not be reached."; }
+}
+
 async function useCode(e) {
   e.preventDefault();
   const code = $("#emailCode").value.trim();
@@ -254,6 +300,8 @@ async function useCode(e) {
     note.textContent = "Signed in.";
     await identify();
     connect();
+    // First time in: offer a password so the next sign-in needs no letter.
+    if (data.firstTime !== false) $("#passwordForm").style.display = "flex";
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -535,6 +583,17 @@ if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
 takeSession();
 
 $("#emailLogin").addEventListener("submit", askForCode);
+$("#passwordForm").addEventListener("submit", (e) => (emailForCode ? savePassword(e) : passwordSignIn(e)));
+$("#passwordToggle").addEventListener("click", () => {
+  const onCode = $("#emailLogin").style.display !== "none";
+  if (onCode) { showPasswordForm(); $("#pass2").style.display = "none"; $("#passSave").textContent = "Sign in"; }
+  else {
+    $("#emailLogin").style.display = "flex";
+    $("#emailCodeForm").style.display = "none";
+    $("#passwordForm").style.display = "none";
+    $("#passwordToggle").textContent = "Sign in with a password instead";
+  }
+});
 $("#emailCodeForm").addEventListener("submit", useCode);
 
 $("#yes").onclick = () => setConsent(true);

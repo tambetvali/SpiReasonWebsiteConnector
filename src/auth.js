@@ -6,8 +6,15 @@
 // GitHub answers "redirect_uri" or "sign-in required", X refuses free apps, Google demands a phone,
 // and in an embedded frame the round trip is unusable. The code stays, wired and tested, so turning a
 // provider back on is one variable: CONNECTORS=github,google. Sign-in is by e-mail code meanwhile.
+// X needs nothing but its keys and they are set, so it stays on. Everything else is off until it is
+// named: CONNECTORS=github,google. "none" switches even X off.
+export const CONNECTORS_ON_BY_DEFAULT = ["twitter"];
 export const CONNECTORS_ENABLED = (env) => String(env.CONNECTORS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-export const connectorOn = (env, key) => CONNECTORS_ENABLED(env).includes(key) || CONNECTORS_ENABLED(env).includes("all");
+export const connectorOn = (env, key) => {
+  const list = CONNECTORS_ENABLED(env);
+  if (list.includes("none")) return false;
+  return list.includes(key) || list.includes("all") || CONNECTORS_ON_BY_DEFAULT.includes(key);
+};
 
 export const PROVIDERS = {
   google: { label: "Google", authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "openid email profile", id: "GOOGLE" },

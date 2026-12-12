@@ -13,19 +13,92 @@ It has two sections. Use both:
   files) come from `wrangler.toml` and are already there. Leave them alone.
 
 After saving, open `/chat` and reload. Each chapter below is complete on its own: the variables, where
-the value comes from, the redirect URI, the traps, and how to check it worked.
+the value comes from, the traps, and how to check it worked.
+
+**The order matters.** Chapters 1 and 2 are what the live site needs. Chapter 3 is the database. Chapter
+4 is an optional paid service. Chapters 5 to 10 are the six provider logins, which are **switched off**
+— read the section before them to know why, and treat those chapters as reference for the day they come
+back.
 
 ---
 
 ## What needs nothing
 
 The site, the chat, the WebSockets, presence, the 6-bit status, crowns, link books and both MCP
-plugins (`/ChatViewPlug`, `/ChatEditPlug`) work with no configuration at all. Only sign-in and the
-enforced OpenAI moderation need values.
+plugins (`/ChatViewPlug`, `/ChatEditPlug`) work with no configuration at all. Sign-in needs a mail
+service (chapter 1); moderation is better with a Hugging Face token (chapter 2); the database
+(chapter 3) is what makes a Node or Vercel deployment survive a restart.
 
 ---
 
-## Chapter 0 — MongoDB Atlas (the database)
+## Chapter 1 — Mail for the sign-in letter
+
+This is the one value the site needs to let people in. Sign-in is an e-mail address and a temporary
+password; the letter that carries it has to be sent by something.
+
+**Set these three:**
+
+| Name | Value |
+| --- | --- |
+| `MAIL_PROVIDER` | `brevo`, `resend` or `mailersend` |
+| `MAIL_API_KEY` | the key from that service — **Encrypt** |
+| `MAIL_FROM` | `LaeGOS Connector <no-reply@yourdomain>` |
+
+**Where to get them:** create a free account at the service you choose, verify the sender address (or
+the domain) it asks for, and copy its API key:
+
+| `MAIL_PROVIDER` | Page | Free tier |
+| --- | --- | --- |
+| `brevo` | <https://app.brevo.com> → *SMTP & API* → *API keys* | 300 letters a day |
+| `resend` | <https://resend.com> → *API Keys* | 100 a day, 3000 a month |
+| `mailersend` | <https://app.mailersend.com> → *Domains* → *API tokens* | 3000 a month |
+
+`MAIL_FROM` must be an address the service has verified. A letter from an unverified sender is dropped
+by the service, not by this site — the chat then says the letter could not be sent.
+
+**Details:** no mail account means no letters, but the site is not blocked: the temporary password is
+printed in the Worker log (*Logs → Begin log stream*) and shown on the page marked as development. That
+is enough to finish and test everything; letters are the last thing to switch on.
+
+**Check:** in `/chat`, type an address and press **Sign in**. With the three values set, the line says
+*"Check your e-mail for a temporary password"* and a letter arrives. Without them, the line shows the
+password itself.
+
+---
+
+## Chapter 2 — Hugging Face moderation (free)
+
+The site checks a message before it is posted. OpenAI's moderation wants a paid account; Hugging Face
+Inference has a free tier and does the same job, so this is the default.
+
+**Set this one:**
+
+| Name | Value |
+| --- | --- |
+| `HF_TOKEN` | a token with *read* rights — **Encrypt** |
+
+**Optional, with defaults:**
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `HF_MODERATION_MODEL` | `unitary/toxic-bert` | any text-classification model on the Hub |
+| `HF_MODERATION_THRESHOLD` | `0.85` | score at or above this is an enforced **Violation** |
+| `MODERATION_DAILY_LIMIT` | `400` | calls a day, so a free tier is never run dry |
+
+**Where to get it:** <https://huggingface.co/settings/tokens> → *New token* → type **Read** → copy it.
+
+**Details:** the local rules run first (links, shouting, low-information repeats), so the free tier is
+not spent on obvious cases. A fresh enforced violation is kicked before any check at all. Between
+three-quarters of the threshold and the threshold a message becomes **Suspicious** — a soft bit anyone
+may hide — and at or above it, **Violation**, an enforced bit. With no token the site still works: the
+local rules alone decide, and the log says *no moderation key set*.
+
+**Check:** post a message with a link in `/chat`; it comes back marked suspicious. With `HF_TOKEN` set
+and a genuinely abusive line, it comes back red as a violation.
+
+---
+
+## Chapter 3 — MongoDB Atlas (the database)
 
 This is the store that keeps chats, registered pages and repos, profiles and link books **across
 restarts**. Without it the Node/Vercel deployment keeps state in memory and loses it on a cold start.
@@ -78,7 +151,60 @@ right there as a connect error, before the site starts answering.
 
 ---
 
-## Chapter 1 — Google
+## Chapter 4 — OpenAI moderation (optional, paid)
+
+Hugging Face (chapter 2) is the default and costs nothing. OpenAI's moderation is better calibrated but
+needs a funded account, so it is only used when its key is present — and `HF_TOKEN` wins if both are set.
+
+| Name | Value |
+| --- | --- |
+| `OPENAI_API_KEY` | a key from <https://platform.openai.com/api-keys> — **Encrypt** |
+
+**Details:** the model is `omni-moderation-latest`; a flagged message becomes an enforced **Violation**,
+with the categories that fired kept as the reason. The same `MODERATION_DAILY_LIMIT` guards it.
+
+**Check:** with the key set and `HF_TOKEN` absent, post an abusive line in `/chat`: it comes back red.
+
+---
+
+## The provider logins are off — read this before the last chapters
+
+Six provider buttons exist in the code and **none of them is offered**, because each one refused to
+complete a sign-in from this site. They are not free in the sense that matters here: free of cost is
+not free of conditions, and every one of them asks for an account, an application, a phone, a paid
+tier, or a browser behaviour that a chat embedded in a page cannot produce.
+
+| Provider | What it demanded | Where it stops |
+| --- | --- | --- |
+| Google | a phone number to verify a new account | the owner has none, so the app cannot be created |
+| GitHub | an OAuth App with an exactly matching callback; a signed-in GitHub session before any consent screen | "redirect_uri" or a plain sign-in form, never a consent screen from a fresh browser |
+| Microsoft | an Azure AD application, a tenant, and an admin consent step | an account and a directory before anything works |
+| Facebook | a Meta developer app, a business verification, and an app review for e-mail scope | verification takes days and asks for documents |
+| Instagram | a business or creator account linked to a Facebook page | a personal account cannot be used at all |
+| X / Twitter | OAuth 2.0 user authentication, which X reserves for paid tiers | its settings page refuses to save a callback URI on a free app |
+
+On top of that, the chat lives in a frame on `spireason.neocities.org`. A provider's consent screen
+inside a frame is a third-party window: browsers block its cookies, some providers refuse to be framed
+at all, and what a visitor sees is an empty box. There is no code change on this side that fixes it —
+the round trip has to leave the page, and in a frame it cannot.
+
+So sign-in is by e-mail (chapter 1): it needs no provider, no account elsewhere, no phone, and it works
+inside a frame because nothing navigates.
+
+**Turning one back on** is one variable, not a rewrite. The code for all six is in `src/auth.js`,
+complete:
+
+```
+CONNECTORS = "github"          # or "github,google" or "all"
+```
+
+With it set, that provider appears again in the chat and on the site, and `/api/providers` reports it as
+enabled. The chapters below are kept in full for that day: each one lists the keys, the callback URI and
+the traps. Until then they are reference, not instructions.
+
+---
+
+## Chapter 5 — Google (off)
 
 > Google asks for a phone number for verification on new accounts. Without a phone, use **GitHub**
 > (chapter 2) or **Microsoft** (chapter 3) as the first sign-in: neither needs one. Nothing else on
@@ -111,7 +237,7 @@ the same address is one user with one set of bits.
 
 ---
 
-## Chapter 2 — GitHub
+## Chapter 6 — GitHub (off)
 
 **Set these two:**
 
@@ -160,91 +286,85 @@ button vanished. The secret stays out of the repo and is set only with `wrangler
 
 ---
 
-## Chapter 3 — Microsoft
+## Chapter 7 — Microsoft (off)
 
-**Set these two:**
+Sign-in is by e-mail (chapter 1). This chapter is reference for the day `CONNECTORS=microsoft` is set.
 
 | Name | Value |
 | --- | --- |
-| `MICROSOFT_CLIENT_ID` | the *Application (client) ID* on the app's Overview page |
-| `MICROSOFT_CLIENT_SECRET` | the secret's **Value**, not its Secret ID |
+| `MICROSOFT_CLIENT_ID` | the *Application (client) ID* |
+| `MICROSOFT_CLIENT_SECRET` | a client secret's **Value** |
 
-**Where to get them:** <https://entra.microsoft.com> → *App registrations → New registration*. Name
-it, choose *Accounts in any organizational directory and personal Microsoft accounts*, and under
-*Redirect URI* pick **Web** and paste the URI below. Then *Certificates & secrets → New client
-secret*: copy the **Value** column the moment it appears; the *Secret ID* next to it will not work.
+**Where to get them:** <https://portal.azure.com> → *Microsoft Entra ID* → *App registrations* →
+*New registration*. Name it, choose **Accounts in any organizational directory and personal Microsoft
+accounts**, and put the callback below in *Redirect URI* (type **Web**). Then *Certificates & secrets* →
+*New client secret* and copy the **Value** (the *Secret ID* is not it).
 
-**Redirect URI to set there (platform: Web):**
+**Callback URI:**
 
 ```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/microsoft/callback
 ```
 
-**Details:** scopes are `openid email profile`. The secret expires — 24 months at most — and sign-in
-stops on that day, so put the expiry date in a calendar. No API permission needs granting; the
-OpenID scopes are consented at sign-in.
+**Details:** scope is `openid email profile`; the Microsoft account type must include *personal
+accounts* or ordinary users cannot sign in. Microsoft returns a real e-mail, so it merges with GitHub
+and Google for the same person.
 
 **Check:** `/api/whoami` shows `"key":"microsoft","enabled":true`.
 
 ---
 
-## Chapter 4 — Facebook
+## Chapter 8 — Facebook (off)
 
-**Set these two:**
+Sign-in is by e-mail (chapter 1). This chapter is reference for the day `CONNECTORS=facebook` is set.
 
 | Name | Value |
 | --- | --- |
-| `FACEBOOK_CLIENT_ID` | the *App ID* |
-| `FACEBOOK_CLIENT_SECRET` | the *App Secret* (press *Show*) |
+| `FACEBOOK_CLIENT_ID` | the app's *App ID* |
+| `FACEBOOK_CLIENT_SECRET` | the app's *App Secret* |
 
 **Where to get them:** <https://developers.facebook.com/apps> → *Create app* → type **Consumer** →
-add product **Facebook Login** → *Settings*. Both values are under *App settings → Basic*.
+*Settings → Basic*. Copy the App ID and App Secret, add the callback below under *Valid OAuth Redirect
+URIs*, and switch the app **Live**.
 
-**Valid OAuth Redirect URI to add there:**
+**Callback URI:**
 
 ```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/facebook/callback
 ```
 
-In the same *Facebook Login → Settings* page turn on **Client OAuth Login** and **Web OAuth Login**.
-**Details:** scopes are `email public_profile`. Facebook returns an address only if the person granted
-the e-mail permission and it is verified; if it does not, that visitor is identified by their Facebook
-id. While the app is in *Development* mode only admins, developers and testers can sign in — switch to
-**Live** for the public. Facebook requires HTTPS, which the workers.dev address is.
+**Details:** asking for `email` needs *App Review* — a business verification with documents — before
+the app works for people outside your own account. Until then only testers can sign in.
 
 **Check:** `/api/whoami` shows `"key":"facebook","enabled":true`.
 
 ---
 
-## Chapter 5 — Instagram
+## Chapter 9 — Instagram (off)
 
-**Set these two:**
+Sign-in is by e-mail (chapter 1). This chapter is reference for the day `CONNECTORS=instagram` is set.
 
 | Name | Value |
 | --- | --- |
-| `INSTAGRAM_CLIENT_ID` | the *Instagram App ID* |
-| `INSTAGRAM_CLIENT_SECRET` | the *Instagram App Secret* |
+| `INSTAGRAM_CLIENT_ID` | the app's *Instagram App ID* |
+| `INSTAGRAM_CLIENT_SECRET` | its *Instagram App Secret* |
 
-**Where to get them:** <https://developers.facebook.com/apps> → your app → add product **Instagram** →
-*API setup with Instagram login*. The two values are on that page (*Instagram App ID*, *Instagram App
-Secret*, press *Show*).
+**Where to get them:** <https://developers.facebook.com/apps> → your app → *Add product* →
+*Instagram* → *API setup with Instagram login*. The Instagram account must be a **business or creator**
+account, and Instagram returns no e-mail — a visitor is identified by account id, so it will not merge
+with their other sign-ins.
 
-**Redirect URI to add there:**
+**Callback URI:**
 
 ```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/instagram/callback
 ```
 
-**Details:** scope is `user_profile`. The Instagram login API returns **no e-mail**, so an Instagram
-visitor is identified by their account id and will not merge with their Google or GitHub account. If
-e-mail merging matters more than having the button, leave this chapter unset — the button then shows
-greyed, which is harmless.
-
 **Check:** `/api/whoami` shows `"key":"instagram","enabled":true`.
 
 ---
 
-## Chapter 6 — X / Twitter
+## Chapter 10 — X / Twitter (off)
 
 X names its keys differently from every other provider. The app page shows three values; two of them
 are the ones this site needs, and the third is not used at all.
@@ -293,29 +413,7 @@ stays `twitter`, the variables are `X_*`.
 
 ---
 
-## Chapter 7 — OpenAI moderation
-
-**Set this one:**
-
-| Name | Value |
-| --- | --- |
-| `OPENAI_API_KEY` | a project key, starts `sk-` |
-
-**Where to get it:** <https://platform.openai.com/api-keys> → *Create new secret key* → copy it (shown
-once). A project key with no extra permissions is enough; moderation is a standard endpoint.
-
-**Details:** nothing to register, no redirect URI. The key is used only after the free local rules and
-the kick check, so an obvious violation costs nothing. The model is `omni-moderation-latest`. A
-violation it flags is enforced: the message is not posted, the author is kicked, and the crown is
-suspended until cleared. Without the key the gate still filters locally; it just cannot enforce the
-OpenAI verdict. Spending is capped by `MODERATION_DAILY_LIMIT` (chapter 9).
-
-**Check:** post an obviously abusive message from a test account; it should be refused rather than
-posted.
-
----
-
-## Chapter 8 — The site's own settings (plain variables)
+## Chapter 11 — The site's own settings (plain variables)
 
 These are **not secret**: type them as *Text* variables, no *Encrypt*. All four are optional — the
 Worker runs with the defaults.
@@ -330,7 +428,7 @@ Worker runs with the defaults.
 
 ---
 
-## Chapter 9 — Checking the whole setup
+## Chapter 12 — Checking the whole setup
 
 Open this in a browser:
 
@@ -338,10 +436,18 @@ Open this in a browser:
 https://spireasonwebsiteconnector.tambetvali.workers.dev/api/whoami
 ```
 
-Each provider reports `enabled`, `hasId` and `hasSecret`, so the answer says exactly which half is
-missing. Then open `/chat` and reload: **only registered providers are offered** — an unregistered one
-does not appear at all, neither grey nor disabled. When none is registered the chat says so in one
-line instead of showing dead buttons.
+The six providers report `enabled: false` with `"disabled": "connectors are off"` — that is correct
+while sign-in is by e-mail. Then open `/chat` and reload:
+
+- the sign-in strip shows **one address box** and a *Sign in* button, nothing else;
+- type an address and press it: either *"Check your e-mail for a temporary password"* (mail is set) or
+  the password shown on the page (no mail service yet);
+- type the password, press **Enter**, and the composer comes back with your name on it;
+- the strip under the header names only registered users, and the header shows three counts —
+  people, guesses, bots.
+
+To prove the moderation chapter: post a message with a link (suspicious) and, if `HF_TOKEN` is set, an
+abusive one (violation, red).
 
 Health of the whole Worker:
 

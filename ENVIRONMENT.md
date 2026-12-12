@@ -56,20 +56,30 @@ the domain) it asks for, and copy its API key:
 `MAIL_FROM` must be an address the service has verified. A letter from an unverified sender is dropped
 by the service, not by this site — the chat then says the letter could not be sent.
 
-**There is one way with nothing to buy.** Cloudflare's own Email Service needs no other account and no
-key — only a domain on this Cloudflare account:
+**Two Cloudflare routes, and their prerequisites said plainly.**
 
-1. *Compute → Email Service → Email Sending* → **Onboard Domain**, pick a domain already in this
-   account. Cloudflare adds the SPF, DKIM and bounce records itself.
-2. In `wrangler.toml`, uncomment the three lines at the bottom:
-   `[[send_email]]`, `name = "EMAIL"`, `remote = true` — and deploy again.
-3. Set `MAIL_FROM` to an address on that domain. `MAIL_PROVIDER` and `MAIL_API_KEY` can stay empty.
+*Route A — the binding (`EMAIL`).* No other account, no key. What it requires, all of it:
 
-The site then sends the letter itself: the binding is tried first, and a provider is only a fallback.
-**The one catch is the free plan:** Cloudflare will only write to destination addresses verified in the
-account (*Email Service → Destination addresses*), so this is perfect for your own sign-in and for
-testing, and not yet a way to mail strangers. For strangers, either a provider from the table above, or
-the paid Cloudflare plan.
+1. **The domain must use Cloudflare DNS** — a zone in this account. `workers.dev` does not qualify.
+2. *Compute → Email Service → Email Sending* → **Onboard Domain** for that zone.
+3. Uncomment `[[send_email]]`, `name = "EMAIL"`, `remote = true` at the bottom of `wrangler.toml`,
+   set `MAIL_FROM` to an address on that domain, deploy again.
+4. **On the Workers Free plan the binding sends only to verified destination addresses**
+   (*Email Service → Destination addresses*). Sending to anyone else needs the **Workers Paid plan,
+   from $5 a month, which includes 3,000 letters a month.**
+
+So the binding is exactly right for your own sign-in and for testing, and it is not a way to mail
+strangers on the free plan. That is Cloudflare's rule, not a setting here.
+
+*Route B — the REST API with a token.* No domain of its own and no dashboard step beyond a token:
+
+| Name | Value |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | the account id from the dashboard URL |
+| `CLOUDFLARE_API_TOKEN` | a token with **Email Sending: Edit** — **Encrypt** |
+
+The site then posts the letter to Cloudflare's own API. The same plan rule applies to where it may go,
+and the page says which rule stopped a letter instead of guessing.
 
 **Details:** no mail account means no letters, but the site is not blocked: the temporary password is
 printed in the Worker log (*Logs → Begin log stream*) and shown on the page marked as development. That

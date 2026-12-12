@@ -126,15 +126,54 @@ async function sendWithProvider(env, email, subject, html, text) {
   }
 }
 
-// The binding first, a provider second, and — with neither — the link is shown on the page so the
-// site stays usable while the mail setup is unfinished. Nothing here pretends a letter went out.
+// Cloudflare's REST API with an API token: the way to reach Email Service with no extra account and no
+// dashboard step, once a token with *Email Sending: Edit* is set as CLOUDFLARE_API_TOKEN. A token needs
+// no domain of its own; whether a letter leaves depends on the account's sending setup, and the answer
+// says which of the two stopped it.
+async function sendWithToken(env, email, subject, html, text) {
+  const token = env.CLOUDFLARE_API_TOKEN;
+  const account = env.CLOUDFLARE_ACCOUNT_ID;
+  const from = env.MAIL_FROM || "";
+  if (!token || !account) return { sent: false, error: "no token" };
+  if (!from) return { sent: false, error: "MAIL_FROM is empty" };
+  try {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/email/sending/send`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ to: email, from, subject, html, text }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) return { sent: true };
+    const why = (data.errors && data.errors[0] && (data.errors[0].message || data.errors[0].code)) || res.status;
+    return { sent: false, error: `Cloudflare said: ${String(why).slice(0, 140)}` };
+  } catch (err) {
+    return { sent: false, error: `Cloudflare unreachable: ${err && err.message}` };
+  }
+}
+
+// The order: the binding (nothing to set), then the API token (nothing but a token), then a provider.
+// With none of them the link is shown on the page, so the site stays usable. Nothing here pretends a
+// letter went out.
 async function sendLetter(env, email, subject, html, text) {
   if (env.EMAIL) {
     const viaBinding = await sendWithBinding(env, email, subject, html, text);
     if (viaBinding.sent) return viaBinding;
-    if (!env.MAIL_PROVIDER || !env.MAIL_API_KEY) return viaBinding;
+    const viaToken = await sendWithToken(env, email, subject, html, text);
+    if (viaToken.sent) return viaToken;
+    if (env.MAIL_PROVIDER && env.MAIL_API_KEY) {
+      const viaProvider = await sendWithProvider(env, email, subject, html, text);
+      if (viaProvider.sent) return viaProvider;
+      return { ...viaProvider, error: `${viaBinding.error}; ${viaProvider.error}` };
+    }
+    return { sent: false, error: `${viaBinding.error}${viaToken.error && viaToken.error !== "no token" ? "; " + viaToken.error : ""}` };
   }
-  return sendWithProvider(env, email, subject, html, text);
+  const viaToken = await sendWithToken(env, email, subject, html, text);
+  if (viaToken.sent) return viaToken;
+  const viaProvider = await sendWithProvider(env, email, subject, html, text);
+  if (viaProvider.sent) return viaProvider;
+  const why = [viaToken.error !== "no token" ? viaToken.error : "", viaProvider.error !== "no provider set" ? viaProvider.error : ""]
+    .filter(Boolean).join("; ");
+  return { sent: false, error: why };
 }
 
 function linkLetter(url, fresh) {

@@ -74,6 +74,17 @@ code path stays available to anyone who forgets.
 
 ## Sending the letter
 
+**First, the one with no account anywhere.** Cloudflare's own Email Service sends the letter through a
+binding — no provider, no key, no signup beyond the Cloudflare account this Worker already runs on:
+
+1. *Compute → Email Service → Email Sending* → **Onboard Domain**, and pick a domain on the account.
+2. Uncomment the three `[[send_email]]` lines at the bottom of `wrangler.toml`, deploy again.
+3. Set `MAIL_FROM` to an address on that domain. Leave `MAIL_PROVIDER` empty.
+
+**The catch is the free plan:** it writes only to destination addresses verified in the account
+(*Email Service → Destination addresses*). For your own sign-in that is enough — and it is exactly why
+a letter to a stranger's inbox still needs one of the three services below.
+
 One of three free-tier services, all plain HTTPS, all free to start:
 
 | `MAIL_PROVIDER` | Where to get the key | Free tier |
@@ -91,9 +102,15 @@ MAIL_FROM=LaeGOS Connector <no-reply@yourdomain>
 `MAIL_FROM` must be an address the service has verified — a domain you own, or the sandbox address the
 service gives you. A letter from an unverified sender is dropped by the service, not by this site.
 
-**With no mail service set at all the site still works**: the code is printed in the Worker log and
-shown in the chat marked as development. That is deliberate — it lets the whole site be tested before
-any mail account exists.
+**With no mail service set at all the site still works**: the temporary password is printed in the
+Worker log and shown in the chat marked as development. That is deliberate — it lets the whole site be
+tested before any mail account exists.
+
+**Nothing at all will send from a free host you do not own a domain on.** A `workers.dev` address cannot
+be a sender, and a service that offers "free sending to anyone" without either a verified domain or a
+verified recipient would be a spam relay; no provider does it. The four real options are: Cloudflare's
+binding to your own verified address, a provider with a verified sender, a free sender domain from that
+provider, or the password shown on the page (fine while the site is new).
 
 ## Should this site have its own mailbox?
 

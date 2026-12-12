@@ -294,7 +294,7 @@ async function usePassword(e) {
     await identify();
     connect();
     // Signed in with a temporary password: offer a real one, once.
-    $("#passwordForm").style.display = "flex";
+    if ($("#passwordForm")) $("#passwordForm").style.display = "flex";
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -311,7 +311,7 @@ async function savePassword(e) {
     const data = await res.json();
     if (!res.ok) { note.textContent = data.error || "The password could not be saved."; return; }
     note.textContent = "Password saved. Next time you can sign in without a letter.";
-    $("#passwordForm").style.display = "none";
+    if ($("#passwordForm")) $("#passwordForm").style.display = "none";
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -330,7 +330,7 @@ async function useCode(e) {
     await identify();
     connect();
     // First time in: offer a password so the next sign-in needs no letter.
-    if (data.firstTime !== false) $("#passwordForm").style.display = "flex";
+    if (data.firstTime !== false && $("#passwordForm")) $("#passwordForm").style.display = "flex";
   } catch { note.textContent = "The site could not be reached."; }
 }
 
@@ -665,9 +665,9 @@ $("#meForm").addEventListener("submit", async (e) => {
 
 $("#emailLogin").addEventListener("submit", askForCode);
 $("#passLogin").addEventListener("submit", usePassword);
-$("#passwordForm").addEventListener("submit", (e) => (emailForCode ? savePassword(e) : passwordSignIn(e)));
+$("#passwordForm")?.addEventListener("submit", (e) => (emailForCode ? savePassword(e) : usePassword(e)));
 
-$("#emailCodeForm").addEventListener("submit", useCode);
+$("#emailCodeForm")?.addEventListener("submit", useCode);
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

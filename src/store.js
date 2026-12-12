@@ -4,7 +4,7 @@
 // The server never talks to a database directly: it asks a store. `run.js` mounts the same
 // four faces on Node, so the connector runs identically on Cloudflare and on Render, and
 // whichever hoster is available today is the one that serves it.
-import { hexagram, deriveBits, compareUsers, BITS, FLAGS } from "./bits.js";
+import { hexagram, deriveBits, compareUsers, crownOf, crownLabel, BITS, FLAGS } from "./bits.js";
 import { linkVisibility, sortLinks, classify } from "./links.js";
 
 export const BOT = "laegna-spireason-bot";
@@ -34,7 +34,9 @@ export function emptyUser(id) {
 export function visibleUser(user, { hideFlags = true } = {}) {
   const bits = Number(user.bits || 0);
   const flags = Number(user.flags || 0) & (hideFlags ? ~(FLAGS.BORING | FLAGS.SUSPICIOUS) & 63 : 63);
-  const shown = (bits & 7) | flags;
+  const mask = Number(user.mask || 0);          // the viewer switched verification off in their own case
+  const shown = ((bits & 7) & ~(mask & BITS.VERIFIED)) | flags;
+  const crown = crownOf({ ...user, bits: bits & 7 });
   return {
     id: user.id,
     handle: user.handle || user.id,
@@ -49,6 +51,8 @@ export function visibleUser(user, { hideFlags = true } = {}) {
     botSuggested: Boolean(user.bot_suggested),
     visibility: user.visibility || { trust: 1, verified: 1, interesting: 1 },
     hexagram: hexagram(shown),
+    crown,
+    crownLabel: crownLabel(crown),
     providers: Object.keys(user.providers || {}),
     last_seen: user.last_seen || 0,
   };

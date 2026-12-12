@@ -11,8 +11,8 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOT, BOT_NAME, newId, now } from "./store.js";
-import { FLAGS } from "./bits.js";
+import { BOT, BOT_NAME, newId, now, visibleUser } from "./store.js";
+import { FLAGS, BITS, OWNER_EMAIL } from "./bits.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(HERE, "..", "public");
@@ -99,6 +99,14 @@ function routeName(request, ...prefixes) {
   return path;
 }
 
+// A collection that lives only as long as the process: the right store for a serverless
+// deployment with no disk, and for a preview.
+export class MemoryCollection {
+  constructor() { this.data = new Map(); }
+  async read(name, fallback) { return this.data.has(name) ? this.data.get(name) : fallback; }
+  async write(name, value) { this.data.set(name, value); }
+}
+
 export class NodeRegistry {
   constructor(col) { this.col = col; this.ready = this.seed(); }
 
@@ -118,7 +126,16 @@ export class NodeRegistry {
     }
   }
 
-  async users() { await this.ready; return this.col.read("users", {}); }
+  async users() {
+    await this.ready;
+    const users = await this.col.read("users", {});
+    const owner = users[OWNER_EMAIL];
+    if (owner && (Number(owner.bits) & BITS.VERIFIED) === 0) {
+      owner.bits = (Number(owner.bits) & 7) | BITS.VERIFIED;   // the crown is not a vote: it stands
+      await this.col.write("users", users);
+    }
+    return users;
+  }
   async saveUsers(users) { await this.col.write("users", users); }
 
   async fetch(request) {
@@ -147,7 +164,11 @@ export class NodeRegistry {
           if (body[key] !== undefined) user[key] = body[key];
         }
         if (body.provider) user.providers[body.provider] = body.providerId || true;
+        if (body.email) user.email = String(body.email).trim().toLowerCase();
+        if (user.email === OWNER_EMAIL) user.isOwner = 1;
         if (body.bits !== undefined) user.bits = Number(body.bits) & 7;
+        // The owner and the bot carry a crown: verification that no vote can remove.
+        if (user.email === OWNER_EMAIL) user.bits = (Number(user.bits) & 7) | BITS.VERIFIED;
         users[id] = user;
         await this.saveUsers(users);
         return this.json(this.publicUser(user));
@@ -184,6 +205,20 @@ export class NodeRegistry {
         const bans = await this.col.read("bans", {});
         const list = Object.entries(bans).filter(([, b]) => b.by === body.id).map(([target]) => target);
         return this.json(list);
+      }
+      case "/self-verification": {
+        const users = await this.users();
+        const user = users[body.id];
+        if (!user) return this.json({ error: "no such user" }, 404);
+        if (body.reset) {
+          user.mask = 0;
+          if (user.email === OWNER_EMAIL) user.bits = (Number(user.bits) & 7) | BITS.VERIFIED;
+        } else {
+          // Only verification can be switched off in one's own case, and only from that side.
+          user.mask = body.off ? BITS.VERIFIED : 0;
+        }
+        await this.saveUsers(users);
+        return this.json(this.publicUser(user));
       }
       case "/visibility": {
         const users = await this.users();
@@ -259,10 +294,12 @@ export class NodeRegistry {
   }
 
   publicUser(user, opts = {}) {
+    const view = visibleUser(user, { hideFlags: opts.hideFlags !== false });
     return {
-      id: user.id, handle: user.handle, display: user.display, bio: user.bio,
-      avatar: user.avatar, banner: user.banner, status: user.status,
-      bits: user.bits, botSuggested: Boolean(user.bot_suggested),
+      ...view,
+      email: user.email || "", isOwner: Boolean(user.email && user.email === OWNER_EMAIL),
+      isBot: user.id === BOT,
+      bits: view.bits, botSuggested: Boolean(user.bot_suggested),
       visible: Boolean(user.visible), presenceVisible: Boolean(user.presence_visible),
       chatEnabled: Boolean(user.chat_enabled), visibility: user.visibility,
       hiddenFlags: user.hidden_flags || 0, providers: Object.keys(user.providers || {}),
@@ -413,6 +450,22 @@ async function serveStatic(pathname) {
   return new Response(body, { headers: { "content-type": TYPES[ext] || "application/octet-stream", "cache-control": "public, max-age=300" } });
 }
 
+// The app itself: static files, then the worker's routes. Node hosting and the serverless
+// entry both call this, so there is one behaviour to reason about.
+export async function createApp(runtimeEnv) {
+  const { default: worker } = await import("./index.js");
+  return {
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (request.method === "GET" || request.method === "HEAD") {
+        const stat = await serveStatic(url.pathname);
+        if (stat) return stat;
+      }
+      return worker.fetch(request, runtimeEnv);
+    },
+  };
+}
+
 export async function startServer({ port = Number(process.env.PORT || 10000), env = process.env } = {}) {
   // `ws` is only needed to open a port, so a test or a script can use the classes without it.
   let WebSocketServer;
@@ -427,22 +480,16 @@ export async function startServer({ port = Number(process.env.PORT || 10000), en
     CHAT: { idFromName: (name) => name, get: () => chat },
     SPAM: { idFromName: () => "gate", get: () => gate },
   };
-  const { default: worker } = await import("./index.js");
+  const app = await createApp(runtimeEnv);
 
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-      const stat = req.method === "GET" || req.method === "HEAD" ? await serveStatic(url.pathname) : null;
-      if (stat) {
-        res.writeHead(stat.status, Object.fromEntries(stat.headers));
-        res.end(Buffer.from(await stat.arrayBuffer()));
-        return;
-      }
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const init = { method: req.method, headers: req.headers, url: req.url };
       if (chunks.length) init.body = Buffer.concat(chunks);
-      const response = await worker.fetch(new Request(url, init), runtimeEnv);
+      const response = await app.fetch(new Request(url, init));
       res.writeHead(response.status, Object.fromEntries(response.headers));
       const buffer = Buffer.from(await response.arrayBuffer());
       res.end(buffer);

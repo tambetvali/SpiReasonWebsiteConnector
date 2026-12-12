@@ -170,6 +170,21 @@ export default {
           }
           case "/api/catalog": return json(await reg(env, "/list", { viewer: me, ...body }));
           case "/api/user": return json(await reg(env, "/user", body));
+          // A user switches their own verification off, or puts every control back to its default.
+          case "/api/self-verification": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            return json(await reg(env, "/self-verification", { id: session.id, off: Boolean(body.off), reset: Boolean(body.reset) }));
+          }
+          case "/api/defaults": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            await reg(env, "/self-verification", { id: session.id, reset: true });
+            await reg(env, "/visibility", { id: session.id, visible: true, presenceVisible: true, chatEnabled: true });
+            for (const axis of ["trust", "verified", "interesting"]) {
+              await reg(env, "/visibility", { id: session.id, axis, shown: true });
+            }
+            await reg(env, "/hide-flags", { id: session.id, kinds: [] });
+            return json(await reg(env, "/user", { id: session.id }));
+          }
           case "/api/profile": {
             if (!session) return json({ error: "sign in first" }, 401);
             return json(await reg(env, "/upsert", { ...body, id: session.id }));

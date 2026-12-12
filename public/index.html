@@ -98,7 +98,12 @@
   .room .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .dot.faint { background: var(--yin); }
+  .crown { font-size: 13px; line-height: 1; filter: drop-shadow(0 0 4px rgba(232, 199, 106, .6)); cursor: help; }
+  .crown.owner { color: #ffd76a; }
+  .crown.bot { color: #c9b3ff; }
+  .crown.verified { color: #8fd3a8; }
 </style>
+<script data-preview>window.LAEGOS_PREVIEW = true;</script>
 </head>
 <body>
 <header class="top">
@@ -263,7 +268,11 @@
       </select>
       <button class="bit" type="button" id="contactAdd">Add</button>
     </div>
-    <p style="text-align:right"><button class="btn" value="save">Save</button></p>
+    <p class="hint" id="ownViewNote"></p>
+    <p style="text-align:right">
+      <button class="btn" type="button" id="defaultsBtn" title="Every control back to its default: verified, visible, nothing hidden">Defaults</button>
+      <button class="btn" value="save">Save</button>
+    </p>
   </form>
 </dialog>
 
@@ -285,9 +294,34 @@ const $ = (s) => document.querySelector(s);
 const state = { me: null, users: [] };
 
 async function api(path, body) {
-  const res = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
-  return res.json();
+  try {
+    const res = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+    const type = res.headers.get("content-type") || "";
+    if (!type.includes("json")) throw new Error("not the live server");
+    return await res.json();
+  } catch {
+    // Opened as a plain file, without the server: show the shape of each tab instead of a spinner.
+    return PREVIEW[path] !== undefined ? PREVIEW[path] : { error: "offline" };
+  }
 }
+
+const BOT = { id: "laegna-spireason-bot", display: "Laegna SpiReason bot", bits: 2, crown: "bot", crownLabel: "Crown of the bot", flags: { boring: false, suspicious: false, violation: false },
+  hexagram: { number: 7, title: "The Army", text: "Earth above Water", lines: [{ solid: 0 }, { solid: 1 }, { solid: 0 }, { solid: 0 }, { solid: 1 }, { solid: 0 }] } };
+const PREVIEW = {
+  "/api/providers": [{ key: "google", label: "Google", enabled: false }, { key: "github", label: "GitHub", enabled: false },
+    { key: "microsoft", label: "Microsoft", enabled: false }, { key: "facebook", label: "Facebook", enabled: false },
+    { key: "instagram", label: "Instagram", enabled: false }, { key: "x", label: "X", enabled: false }],
+  "/api/catalog": { users: [BOT] },
+  "/api/me": { error: "anonymous" },
+  "/api/books": [],
+  "/api/presence": { groups: { now: [BOT], "10m": [BOT], "1h": [BOT], "6h": [BOT], "24h": [BOT] } },
+  "/api/trusted": { users: [] },
+  "/api/rooms": [{ id: "lobby", kind: "public", name: "Lobby", topic: "Everything, in one place." },
+    { id: "c-laegna", kind: "channel", name: "Laegna", topic: "The book, the reading, the reasoning." },
+    { id: "c-links", kind: "channel", name: "Links", topic: "What we read today." },
+    { id: "c-help", kind: "channel", name: "Help", topic: "Connecting, signing in, using the connector." }],
+  "/api/links": { mine: [], others: [] },
+};
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -323,7 +357,7 @@ async function loadCatalog() {
     <div class="user">
       ${hexHtml(u)}
       <div>
-        <div class="who">${u.avatar ? `<img class="avatar" src="${escapeHtml(u.avatar)}" alt="" width="18" height="18" loading="lazy" />` : ""}${u.display || u.handle || u.id}
+        <div class="who">${u.avatar ? `<img class="avatar" src="${escapeHtml(u.avatar)}" alt="" width="18" height="18" loading="lazy" />` : ""}${u.crown ? `<span class="crown ${u.crown}" title="${escapeHtml(u.crownLabel || "Crown of verification")} — this cannot be removed by a vote">&#9819;</span>` : ""}${u.display || u.handle || u.id}
           ${u.botSuggested ? '<span class="bit flag-on">suggested</span>' : ""}
           ${u.status ? `<span class="meta">— ${u.status}</span>` : ""}
         </div>
@@ -397,6 +431,33 @@ document.addEventListener("click", async (e) => {
 
 $("#hideFlags").onclick = (e) => { e.target.classList.toggle("on"); loadCatalog(); };
 
+$("#defaultsBtn").onclick = async () => {
+  if (!state.me) return;
+  const saved = await api("/api/defaults", {});
+  if (saved && saved.id) state.me = saved;
+  document.querySelectorAll("[data-toggle], [data-axis]").forEach((b) => b.classList.add("on"));
+  $("#botVerified").classList.add("on");
+  $("#ownViewNote").textContent = "Defaults restored: verification on, visible, nothing hidden.";
+  loadCatalog();
+};
+
+// Your own verification: on by default, and only you can switch it off, for your own view.
+const ownVerifiedBtn = document.createElement("button");
+ownVerifiedBtn.className = "bit on";
+ownVerifiedBtn.type = "button";
+ownVerifiedBtn.id = "ownVerified";
+ownVerifiedBtn.title = "Your own verification. Off means you do not show it in your own case; the stored profile keeps it.";
+ownVerifiedBtn.textContent = "Verified (mine)";
+ownVerifiedBtn.onclick = async () => {
+  if (!state.me) return;
+  const off = ownVerifiedBtn.classList.contains("on");
+  const saved = await api("/api/self-verification", { off });
+  ownVerifiedBtn.classList.toggle("on", !off);
+  if (saved && saved.id) state.me = saved;
+  loadCatalog();
+};
+$("#hexLine").insertAdjacentElement("afterend", ownVerifiedBtn);
+
 $("#botVerified").onclick = async (e) => {
   if (!state.me) return;
   const on = !e.target.classList.contains("on");
@@ -420,6 +481,10 @@ $("#meBtn").onclick = async () => {
     b.classList.toggle("on", state.me.visibility?.[b.dataset.axis] !== false);
   });
   $("#botVerified").classList.toggle("on", !state.me.botSuggested);
+  ownVerifiedBtn.classList.toggle("on", Boolean(state.me.bits & 2));
+  $("#ownViewNote").textContent = state.me.crown === "owner"
+    ? "Your crown is permanent: your account is verified by its own address, and no vote or report removes it."
+    : "Only you can switch your verification off, and only in your own case. Defaults puts it back.";
   $("#profileDialog").showModal();
 };
 

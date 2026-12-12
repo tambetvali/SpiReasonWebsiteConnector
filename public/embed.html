@@ -38,6 +38,7 @@
          color: var(--ink); padding: 4px 8px; width: 100%; margin-bottom: 6px; }
   .hint { color: var(--muted); font-size: 12px; }
 </style>
+<script data-preview>window.LAEGOS_PREVIEW = true;</script>
 </head>
 <body>
 <header>
@@ -61,6 +62,13 @@
 <script>
 const $ = (s) => document.querySelector(s);
 
+const CROWNS = { owner: ["\u265B", "Crown of the house"], bot: ["\u265B", "Crown of the bot"], verified: ["\u265B", "Crown of verification"] };
+
+function crownHtml(u) {
+  if (!u || !u.crown) return "";
+  return `<span title="${(CROWNS[u.crown] || ["", "Crown"])[1]}" style="color:#ffd76a">${CROWNS[u.crown][0]}</span>`;
+}
+
 function lines(hex) {
   return `<span class="lines">${hex.lines.slice(0, 6).reverse()
     .map((l) => `<span class="line ${l.solid ? "" : "yin"}"></span>`).join("")}</span>`;
@@ -70,15 +78,24 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+const BOT = { id: "laegna-spireason-bot", display: "Laegna SpiReason bot", crown: "bot",
+  hexagram: { lines: [{ solid: 0 }, { solid: 1 }, { solid: 0 }, { solid: 0 }, { solid: 1 }, { solid: 0 }] } };
+
 async function load() {
-  const res = await fetch("/api/presence", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  const data = await res.json();
+  let data;
+  try {
+    const res = await fetch("/api/presence", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    if (!(res.headers.get("content-type") || "").includes("json")) throw new Error("offline");
+    data = await res.json();
+  } catch {
+    data = { groups: { now: [BOT], "10m": [BOT] } };   // opened as a file: show the shape of it
+  }
   const now = (data.groups && (data.groups.now || [])) || [];
   const recent = (data.groups && (data.groups["10m"] || [])) || [];
   const filter = $("#ask").value.trim().toLowerCase();
   const show = (list, live) => list
     .filter((u) => !filter || String(u.display || u.id || "").toLowerCase().includes(filter))
-    .map((u) => `<div class="who"><span class="dot ${live ? "" : "faint"}"></span>${u.hexagram ? lines(u.hexagram) : ""}
+    .map((u) => `<div class="who"><span class="dot ${live ? "" : "faint"}"></span>${u.hexagram ? lines(u.hexagram) : ""}${crownHtml(u)}
       <span>${escapeHtml(u.display || u.id || "anonymous")}</span></div>`).join("");
   const nowHtml = show(now, true);
   const recentHtml = show(recent, false);

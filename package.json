@@ -15,7 +15,8 @@
     "scan": "node scripts/scan_links.js",
     "dataset": "node scripts/build_dataset.js",
     "train": "python scripts/train_hf.py",
-    "publish": "python scripts/publish_to_github.py tambetvali/SpiReasonWebsiteConnector"
+    "publish": "python scripts/publish_to_github.py tambetvali/SpiReasonWebsiteConnector",
+    "vercel": "node api/index.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

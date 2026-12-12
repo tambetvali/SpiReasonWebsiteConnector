@@ -145,7 +145,9 @@ export function weightedScore(votes) {
 // Positive bits come from the user's own rating, else from people they trust, else
 // from the bot's suggestion. Flag bits are counted separately and are never averaged
 // away: the enforced violation always stands.
-export function deriveBits({ own = null, trusted = [], bot = null, keepFlags = 0, flags = 0 }) {
+// `mask` holds the bits a viewer has switched off in their own case: only the VERIFIED bit can
+// be switched off, and only ever for the viewer's own view — the stored profile keeps it.
+export function deriveBits({ own = null, trusted = [], bot = null, keepFlags = 0, flags = 0, mask = 0 }) {
   let bits = keepFlags & 56;
   const source = own != null ? [own] : trusted.length ? trusted : bot != null ? [bot] : [];
   if (source.length) {
@@ -156,7 +158,40 @@ export function deriveBits({ own = null, trusted = [], bot = null, keepFlags = 0
   }
   bits |= flags & 56;
   if (bits & FLAGS.VIOLATION) bits = withBit(bits, BITS.TRUST, false);
+  // A user's own verification is on unless they say otherwise in their own case.
+  if (mask & BITS.VERIFIED) bits = withBit(bits, BITS.VERIFIED, false);
   return bits & 63;
 }
 
 export const ALWAYS_VERIFIED = 2;
+
+// The owner's account, by the e-mail the passport carries.
+export const OWNER_EMAIL = "tambetvali@proton.me";
+
+// Crowns stand above the votes: the owner, the bot, and anyone verified keep their
+// verification whatever others set. A crown is never removed by a vote or a report;
+// only the enforced violation (the gate, or a trusted reporter) can suspend it.
+export function crownOf(user) {
+  if (!user) return null;
+  if (user.isOwner || user.email === OWNER_EMAIL) return "owner";
+  if (user.isBot) return "bot";
+  if (hasBit(Number(user.bits || 0), BITS.VERIFIED)) return "verified";
+  return null;
+}
+
+export function crownLabel(kind) {
+  return kind === "owner" ? "Crown of the house" : kind === "bot" ? "Crown of the bot" : kind ? "Crown of verification" : "";
+}
+
+// What a control returns to when the user presses Defaults: everything on, nothing hidden.
+export function defaultSettings() {
+  return {
+    verified: true,          // the one bit a user may switch off in their own case
+    visible: true,
+    presenceVisible: true,
+    chatEnabled: true,
+    visibility: { trust: true, verified: true, interesting: true },
+    hidden: { boring: false, suspicious: false, violation: false },
+    botVerified: true,
+  };
+}

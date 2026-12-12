@@ -42,6 +42,7 @@
   .consent.on { display: block; }
   .hint { color: var(--muted); font-size: 12px; }
 </style>
+<script data-preview>window.LAEGOS_PREVIEW = true;</script>
 </head>
 <body>
 <header>
@@ -142,7 +143,14 @@ function connect() {
     else if (msg.type === "vote") noteVote(msg);
     else if (msg.type === "error") { $("#log").insertAdjacentHTML("beforeend", `<div class="msg violation">${escapeHtml(msg.error)}</div>`); }
   };
-  ws.onclose = () => setTimeout(connect, 3000);
+  ws.onclose = () => {
+    // Opened as a plain file (no server behind it): say so once instead of reconnecting forever.
+    if (location.protocol === "file:") {
+      $("#log").innerHTML = '<div class="msg"><b>Laegna SpiReason bot</b><div>The chat connects when this page is served by the connector. This copy is only the interface.</div></div>';
+      return;
+    }
+    setTimeout(connect, 3000);
+  };
 }
 
 function render(m) {

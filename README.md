@@ -154,3 +154,27 @@ Downloaders: `/api/plugin/manifest` (what this offers, including the iframe snip
 `render.yaml` describes a free web service and a cron job that scans links every six hours.
 Set `PUBLIC_ORIGIN` to the service URL so the manifest and OpenAPI documents carry absolute
 links. Storage: `DATABASE_URL` (Postgres) or `MONGODB_URI` (Atlas), else JSON files on disk.
+
+## Deploying to Vercel
+
+`vercel.json` and `api/index.mjs` make the whole connector one serverless function: every route,
+the static pages, both MCP surfaces and the plugin downloaders. Push, then import the repo at
+vercel.com — the settings are read from `vercel.json`, so there is nothing to fill in. Set
+`PUBLIC_ORIGIN` to the deployment's own URL so the manifest and OpenAPI documents carry
+absolute links.
+
+A serverless function has no disk and no shared memory between instances, so `/chat` has no
+websocket there and state resets with a cold start. For the live chat, run it on Render (a
+long-lived process, `render.yaml`) or on Cloudflare Workers (`wrangler.toml`).
+
+## Crowns and defaults
+
+- **Crown of the house** — the owner's account, found by its address `tambetvali@proton.me`.
+- **Crown of the bot** — `Laegna SpiReason bot`.
+- **Crown of verification** — anyone verified, by the bot, by you, or by their own address.
+
+A crown is not a vote: no vote and no report takes it away. Only the enforced violation (the
+moderation gate, or a trusted reporter) suspends it. Every user's verification is on by default;
+a user can switch their own off **in their own case only** — the stored profile keeps it — and
+the **Defaults** button in their profile puts every control back: verified, visible, presence
+shown, chat enabled, all three axes shown, nothing hidden.

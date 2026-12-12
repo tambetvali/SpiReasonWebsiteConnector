@@ -13,7 +13,7 @@ const PLUGIN_ALIASES = {
   "/ChatEditPlug": "edit", "/ChatEditPlug/": "edit", "/chateditplug": "edit",
 };
 import { startAuth, finishAuth, providerList, sessionOf } from "./auth.js";
-import { startEmailLogin, verifyEmailLogin, setPassword, passwordLogin, startPasswordLogin } from "./mail.js";
+import { signIn, linkLogin, setPassword } from "./mail.js";
 import { ROOM_KINDS, roomId, canReadRoom, canWriteRoom, canCreateRoom } from "./store.js";
 import { extractLinks } from "./links.js";
 import { ownView, ecosystemBrief } from "./ecosystem.js";
@@ -75,21 +75,26 @@ function openapiDocument(origin) {
   };
 }
 
+// A call to a Durable Object. The object is handed a plain request: a route name, and a `json()`
+// that answers the body. Both hosts understand that shape, and neither has to build a Request.
+function rpc(url, body) {
+  return { method: "POST", url, headers: { "content-type": "application/json" },
+    json: async () => body || {}, text: async () => JSON.stringify(body || {}) };
+}
+
 async function reg(env, path, body) {
   // A route name rather than a URL, so a Node store can answer it without parsing a URL.
-  const res = await registry(env).fetch({ method: "POST", url: `https://registry${path}`,
-    json: async () => body || {} });
+  const res = await registry(env).fetch(rpc(`https://registry${path}`, body));
   return res.json();
 }
 // The raw answer, for a route that returns bytes (a picture) rather than JSON.
 async function chatApiRaw(env, path, body) {
-  return chat(env).fetch({ method: "POST", url: `https://chat${path}`, json: async () => body || {} });
+  return chat(env).fetch(rpc(`https://chat${path}`, body));
 }
 
 async function chatApi(env, path, body) {
   // A route name, as with the registry: both hosts answer it without parsing a URL.
-  const res = await chat(env).fetch({ method: "POST", url: `https://chat${path}`,
-    json: async () => body || {} });
+  const res = await chat(env).fetch(rpc(`https://chat${path}`, body));
   return res.json();
 }
 
@@ -153,6 +158,9 @@ export default {
         return handleMcp(request, env, mode);
       }
 
+      // The link in the letter: one use, half an hour, straight in.
+      if (path === "/auth/link") return linkLogin(request, env);
+
       if (path.startsWith("/auth/")) {
         const parts = path.split("/").filter(Boolean); // auth, key, [callback]
         // The key the site uses, and the name people know it by: X is "twitter" inside, "x" in an
@@ -169,13 +177,13 @@ export default {
         switch (path) {
           case "/api/health": return json({ ok: true, at: Date.now(), faces: ["/", "/chat", "/mcp/view", "/mcp/edit"] });
           case "/api/providers": return json(providerList(env));
-          // Sign-in by e-mail: a code, a letter, a session. No provider involved.
-          case "/api/email/start": return startEmailLogin(request, env, body);
-          case "/api/email/verify": return verifyEmailLogin(request, env, body);
+          // Sign-in: one address, one password box, one letter. No provider involved.
+          case "/api/signin": return signIn(request, env, body);
           case "/api/password/set": return setPassword(request, env, body, session);
-          case "/api/password/login": return passwordLogin(request, env, body);
-          // One step: an address, a temporary password by letter, typed in the password box.
-          case "/api/password/start": return startPasswordLogin(request, env, body);
+          // The old names answer the same way, so a page left open in a browser still works.
+          case "/api/email/start": return signIn(request, env, body);
+          case "/api/password/login": return signIn(request, env, body);
+          case "/api/password/start": return signIn(request, env, body);
           case "/api/me": return json(session ? await reg(env, "/user", { id: session.id }) : { error: "anonymous" });
           case "/api/own-view": {
             // The one control a user cannot switch off: an enforced violation.

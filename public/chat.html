@@ -190,25 +190,12 @@
   <a id="linksLink" class="door" href="/#links" title="Your link books" target="_blank" rel="noopener">&#128278;</a>
 </form>
 <div class="signin" id="signin">
-  <p class="hint">Sign in to speak: your e-mail, a temporary password in your inbox, done.</p>
-  <form id="emailLogin" class="row" style="gap:6px;align-items:center">
-    <input type="email" id="emailAddr" placeholder="you@example.com" autocomplete="email" required />
-    <button type="submit" id="emailSend">Sign in</button>
+  <form id="signinForm">
+    <input type="email" id="emailAddr" placeholder="your e-mail" autocomplete="email" required />
+    <input type="password" id="passBox" placeholder="password" autocomplete="current-password" />
+    <button type="submit" id="signinGo">Sign in</button>
   </form>
-  <form id="passLogin" class="row" style="gap:6px;align-items:center;display:none">
-    <input type="password" id="tempPass" placeholder="temporary password from your e-mail" autocomplete="current-password" required />
-    <button type="submit" id="passGo">Enter</button>
-  </form>
-  <p class="hint" id="passNote" style="margin:0;display:none"></p>
-  <span class="hint" id="emailNote" style="display:none"></span>
-  <form id="passwordForm" class="row" style="gap:6px;align-items:center;display:none">
-    <input type="password" id="pass1" placeholder="Choose a password (8+)" autocomplete="new-password" minlength="8" required />
-    <input type="password" id="pass2" placeholder="Same password again" autocomplete="new-password" minlength="8" required />
-    <button type="submit" id="passSave">Save password</button>
-  </form>
-
-  <div class="row" id="signinButtons"></div>
-  <p class="hint" style="margin:0" id="signinAlt"></p>
+  <p class="hint" id="signinNote"><a id="sendTemp">Send temporary password to new user.</a></p>
 </div>
 
 <script>
@@ -218,6 +205,7 @@ const CACHE_KEY = "laegos_presence_consent";
 const CACHE_TTL = 24 * 3600 * 1000; // prune after a day
 const BIT = { trust: 4, verified: 2, interesting: 1 };
 let identity = { user: null, display: "Anonymous" };
+let signInTried = false;   // the second ask gets a fresh letter, not the rate-limit answer
 let ws;
 
 function consentState() {
@@ -285,372 +273,45 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
-// Sign-in by e-mail: two steps, both in this page.
-let emailForCode = "";
-async function askForCode(e) {
-  e.preventDefault();
+// Sign-in: an address, a password, and one line under them. A password signs you in; no password
+// (or a wrong one) sends a link, and the answer never says whether the address is registered.
+async function signInNow(e) {
+  if (e) e.preventDefault();
+  const note = $("#signinNote");
   const email = $("#emailAddr").value.trim();
-  const note = $("#passNote");
-  note.style.display = "block";
-  note.textContent = "Making a temporary password…";
+  const password = $("#passBox").value;
+  if (!email) { note.textContent = "An e-mail address is needed."; return; }
+  note.textContent = password ? "Signing in…" : "Sending a link to your e-mail…";
   try {
-    const res = await fetch("/api/password/start", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "Could not send a password."; return; }
-    emailForCode = data.email;
-    $("#passLogin").style.display = "flex";
-    note.textContent = data.sent
-      ? "Check your e-mail for a temporary password, then type it in the box."
-      : data.hint
-        ? `Here is the temporary password: ${data.devPassword} — the letter could not be sent (${data.hint}).`
-        : `Here is the temporary password: ${data.devPassword}`;
-    $("#tempPass").focus();
-  } catch { note.textContent = "The site could not be reached."; }
-}
-
-// The password box: the temporary one, or the visitor's own after they chose it.
-async function usePassword(e) {
-  e.preventDefault();
-  const note = $("#passNote");
-  try {
-    const res = await fetch("/api/password/login", {
+    const res = await fetch("/api/signin", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: emailForCode || $("#emailAddr").value.trim(), password: $("#tempPass").value,
+      body: JSON.stringify({ email, password, again: !password && signInTried,
         back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
     });
     const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
-    note.textContent = "Signed in.";
-    await identify();
-    connect();
-    // Signed in with a temporary password: offer a real one, once.
-    if ($("#passwordForm")) $("#passwordForm").style.display = "flex";
-  } catch { note.textContent = "The site could not be reached."; }
-}
-
-// After the first code, choose a password: from then on signing in needs no letter.
-async function savePassword(e) {
-  e.preventDefault();
-  const note = $("#emailNote");
-  const password = $("#pass1").value;
-  try {
-    const res = await fetch("/api/password/set", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: emailForCode, password, password2: $("#pass2").value }),
-    });
-    const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "The password could not be saved."; return; }
-    note.textContent = "Password saved. Next time you can sign in without a letter.";
-    if ($("#passwordForm")) $("#passwordForm").style.display = "none";
-  } catch { note.textContent = "The site could not be reached."; }
-}
-
-async function useCode(e) {
-  e.preventDefault();
-  const code = $("#emailCode").value.trim();
-  const note = $("#emailNote");
-  try {
-    const res = await fetch("/api/email/verify", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: emailForCode, code, back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
-    });
-    const data = await res.json();
-    if (!res.ok) { note.textContent = data.error || "That did not work."; return; }
-    note.textContent = "Signed in.";
-    await identify();
-    connect();
-    // First time in: offer a password so the next sign-in needs no letter.
-    if (data.firstTime !== false && $("#passwordForm")) $("#passwordForm").style.display = "flex";
-  } catch { note.textContent = "The site could not be reached."; }
-}
-
-// Sign-in is one thing: go to the provider, come back here. No frame, no popup, no second view —
-// the browser leaves the page and returns to this same room, already signed in. That is the
-// simplest thing that can possibly work, so it is the thing that is done.
-const FRAMED = (() => { try { return window.top !== window.self; } catch { return true; } })();
-const SIGNIN_WINDOW = "laegos-signin";
-
-function signInUrl(key) {
-  return `/auth/${key}?back=${encodeURIComponent(`/chat?room=${encodeURIComponent(currentRoom())}`)}`;
-}
-
-function startSignIn(key) {
-  const url = signInUrl(key);
-  try { localStorage.setItem(SIGNIN_KEY, String(Date.now())); } catch {}
-  if (!FRAMED) { location.assign(url); return; }
-  // Inside a frame (the neocities page) the frame cannot navigate the visitor anywhere useful,
-  // and the provider's page inside a small frame is exactly the grey box nobody can use.
-  // So: a real window, named, so a second press reuses it instead of stacking windows.
-  const win = window.open(url, SIGNIN_WINDOW, "popup=yes,width=520,height=700");
-  if (!win) { location.assign(url); return; }
-  try { win.focus(); } catch { /* the browser decides */ }
-}
-
-// This browser's own anonymous name, kept so a returning visitor is the same person and a
-// second visitor in another tab is a different one.
-function anonName() {
-  try {
-    let n = localStorage.getItem("laegos.anonName");
-    if (!n) { n = "Visitor " + Math.random().toString(36).slice(2, 6); localStorage.setItem("laegos.anonName", n); }
-    return n;
-  } catch { return "Visitor"; }
-}
-
-function renderSignIn(providers) {
-  const bar = $("#signinButtons");
-  if (!bar) return;
-  // Only what is registered is offered: a provider with no keys is absent, not grey.
-  const ready = providers.filter((p) => p.enabled);
-  const alt = $("#signinAlt");
-  if (alt) alt.innerHTML = "";
-  // Nothing to offer: hide the row entirely rather than leaving a gap.
-  bar.style.display = ready.length ? "flex" : "none";
-  bar.innerHTML = ready.map((p) =>
-    `<a class="provider" role="button" data-signin="${p.key}" href="${signInUrl(p.key)}"
-        ${FRAMED ? `target="${SIGNIN_WINDOW}" rel="noopener"` : ""} title="Sign in with ${p.label}">
-      <span class="dot"></span>${p.label}</a>`).join("");
-  const hint = document.querySelector("#signin .hint");
-  if (hint) hint.textContent = ready.length
-    ? "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you."
-    : (() => {
-        // Half a key is a common mistake: name the half that is missing, not the whole provider.
-        const partial = providers.filter((p) => p.hasId || p.hasSecret)
-          .map((p) => (p.missing || []).join(" + ")).filter(Boolean);
-        return partial.length
-          ? `Sign in to speak. Almost there — add ${partial.join(", ")} as a Worker variable and reload.`
-          : "Sign in to speak. No provider is registered on this site yet, so the chat is read-only for visitors; a sign-in appears here as soon as one is added.";
-      })();
-}
-
-function query() {
-  return {
-    window: Number($("#window").value),
-    sort: $("#sort").value,
-    hideFlags: $("#hideFlags").dataset.on !== "false",
-  };
-}
-
-// Without a socket, history and presence come from the same API the site uses.
-let pulled = false;
-async function loadHistoryOnce() {
-  if (pulled) return;
-  pulled = true;
-  try {
-    const q = query();
-    const messages = await (await fetch("/api/messages?" + new URLSearchParams({ room: currentRoom(), window: q.window, sort: q.sort, hideFlags: q.hideFlags }))).json();
-    if (Array.isArray(messages) && messages.length) { $("#log").innerHTML = ""; messages.forEach(render); }
-  } catch { /* nothing to show yet */ }
-}
-
-function connect() {
-  if (ws) { try { ws.close(); } catch {} }
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const params = new URLSearchParams({ room: "lobby", display: identity.display });
-  if (identity.user) params.set("user", identity.user);
-  ws = new WebSocket(`${proto}://${location.host}/ws?${params}`);
-  ws.onopen = () => { ping(); requestPresence(); requestHistory(); };
-  ws.onmessage = (event) => {
-    const msg = JSON.parse(event.data);
-    if (msg.type === "hello") { $("#log").innerHTML = ""; (msg.history || []).forEach(render); }
-    else if (msg.type === "history") { $("#log").innerHTML = ""; (msg.messages || []).forEach(render); }
-    else if (msg.type === "message") render(msg.message);
-    else if (msg.type === "presence") renderPresence(msg);
-    else if (msg.type === "vote") noteVote(msg);
-    else if (msg.type === "error") { $("#log").insertAdjacentHTML("beforeend", `<div class="msg violation">${escapeHtml(msg.error)}</div>`); }
-  };
-  ws.onerror = () => {};
-  ws.onclose = () => {
-    // Opened as a plain file (no server behind it): say so once instead of reconnecting forever.
-    loadHistoryOnce();
-    if (location.protocol === "file:") {
-      $("#log").innerHTML = '<div class="msg"><b>Laegna SpiReason bot</b><div>The chat connects when this page is served by the connector. This copy is only the interface.</div></div>';
+    signInTried = true;
+    if (data.sent) { note.textContent = "Check your e-mail: open the link to sign in."; $("#passBox").value = ""; return; }
+    if (data.devLink) {
+      // No letter could leave, so the link is right here. Still one click, still the same link.
+      note.innerHTML = "";
+      const a = document.createElement("a");
+      a.href = data.devLink;
+      a.textContent = "Open your sign-in link";
+      a.style.color = "var(--accent)";
+      note.appendChild(a);
       return;
     }
-    setTimeout(connect, 3000);
-  };
+    if (res.ok && data.ok) { await identify(); connect(); return; }
+    note.textContent = data.error || "That did not work.";
+  } catch { note.textContent = "The site could not be reached."; }
 }
 
-function render(m) {
-  const el = document.createElement("div");
-  const flags = m.flags || 0;
-  el.className = "msg" + ((flags & 32) ? " violation" : "");
-  el.dataset.id = m.id;
-  const when = new Date(m.created_at || m.createdAt || Date.now()).toLocaleTimeString();
-  const flagMarks = [];
-  if (flags & 32) flagMarks.push("violation");
-  if (flags & 16) flagMarks.push("suspicious");
-  if (flags & 8) flagMarks.push("boring");
-  el.innerHTML = `<span class="who">${escapeHtml(m.display || "Anonymous")}</span>
-    <span class="when">${when}</span>
-    ${flagMarks.map((f) => `<span class="flag">${f}</span>`).join("")}
-    <span class="votes">
-      <button class="pos" data-accept-open="${m.id}" title="Accept: trust, verify or find it interesting">&#10003; Accept</button>
-      <button class="report" data-report-open="${m.id}" title="Report this message">&#9888; Report</button>
-    </span><br />${escapeHtml(m.body)}`;
-  $("#log").appendChild(el);
-  $("#log").scrollTop = $("#log").scrollHeight;
-}
-
-function noteVote() { /* votes are applied on the server; re-read on next window change */ }
-
-function renderPresence(p) {
-  const parts = [`<span class="now">● now ${p.now || 0}</span>`];
-  for (const r of p.rings || []) {
-    const label = RINGS.find(([s]) => s === r.within)?.[1] || `${r.within}s`;
-    parts.push(`<span>${label} ${r.users}</span>`);
-  }
-  $("#rings").innerHTML = parts.join("");
-  // Named, so "Anonymous 1" is somebody rather than a number of somebody.
-  const people = (p.online || []).map((o) => o.name || (o.user ? o.user : "Anonymous"));
-  $("#rings").title = people.length ? people.join(" · ") : "nobody here yet";
-  const here = $("#here");
-  const c = p.counts || {};
-  here.classList.toggle("on", (p.online || []).length > 0);
-  // Only the ones we are not in doubt about are named; the rest are counted, not listed.
-  // Names are for the registered only. An anonymous visitor is a number in the counts, not a name.
-  const named = (p.online || []).filter((o) => !o.anonymous);
-  here.innerHTML = named.map((o) =>
-    `<span class="one${identity.user && o.name === identity.display ? " me" : ""}">${escapeHtml(o.name)}</span>`).join("");
-  // Three numbers: people, guesses, bots. A room of idle tabs stops looking like a crowd.
-  $("#counts").innerHTML =
-    `<span title="people we are sure about">&#128100; ${c.humans || 0}</span>` +
-    `<span title="probably people, not sure">&#10067; ${c.guesses || 0}</span>` +
-    `<span title="bots">&#129302; ${c.bots || 0}</span>`;
-}
-
-function requestPresence() {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "presence" }));
-}
-function requestHistory() {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "history", ...query() }));
-}
-function ping() {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
-  setTimeout(ping, 30000);
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-document.addEventListener("click", async (e) => {
-  const vote = e.target.closest("[data-vote-msg]");
-  if (vote) {
-    if (!identity.user) { alert("Sign in to vote."); return; }
-    const value = BIT[vote.dataset.voteMsg];
-    if (ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: "vote", target: vote.dataset.id, value, bits: identity.bits || 0 }));
-    } else {
-      await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ target: vote.dataset.id, value, kind: vote.dataset.voteMsg }) });
-    }
-    vote.classList.add("on");
-    vote.closest(".report-sheet").remove();
-    const opener = vote.closest(".msg").querySelector("[data-accept-open]");
-    if (opener) opener.textContent = "\u2713 Voted";
-    return;
-  }
-  const opener = e.target.closest("[data-report-open], [data-accept-open]");
-  if (opener) {
-    const row = opener.closest(".msg");
-    const open = row.querySelector(".report-sheet");
-    if (open) open.remove();
-    if (open && open.dataset.of === (opener.dataset.reportOpen || opener.dataset.acceptOpen)) {
-      if (open.classList.contains(opener.hasAttribute("data-accept-open") ? "accept" : "report")) return;
-    }
-    const id = opener.dataset.reportOpen || opener.dataset.acceptOpen;
-    const accept = opener.hasAttribute("data-accept-open");
-    row.insertAdjacentHTML("beforeend", accept
-      ? `<div class="report-sheet accept" data-of="${id}">
-      <p>What this message earns from you. Your word weighs what your own status weighs.</p>
-      <div class="row">
-        <button data-vote-msg="trust" data-id="${id}" title="Trust (4)">Trust</button>
-        <button data-vote-msg="verified" data-id="${id}" title="Verified (2)">Verified</button>
-        <button data-vote-msg="interesting" data-id="${id}" title="Interesting (1)">Interesting</button>
-      </div></div>`
-      : `<div class="report-sheet report" data-of="${id}">
-      <p>This is a report, whether it is your own judgment or the house terms: it goes on record.</p>
-      <div class="row">
-        <button data-report-msg="boring" data-id="${id}" title="Not interesting to me">Not interesting</button>
-        <button data-report-msg="suspicious" data-id="${id}" title="Looks suspicious">Suspicious</button>
-        <button data-report-msg="violation" data-id="${id}" title="Breaks the terms">Violation</button>
-      </div></div>`);
-    return;
-  }
-  const report = e.target.closest("[data-report-msg]");
-  if (report) {
-    if (!identity.user) { alert("Sign in to report."); return; }
-    await fetch("/api/report", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ target: report.dataset.id, kind: report.dataset.reportMsg, message: report.dataset.id }) });
-    requestHistory();
-  }
-});
-
-$("#say").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const body = $("#body").value.trim();
-  if (!body) return;
-  // A socket where the host keeps one open (Render, Cloudflare); otherwise a plain POST,
-  // because a serverless function cannot hold a socket. Either way the message goes through.
-  if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: "say", body }));
-    $("#body").value = "";
-    return;
-  }
-  try {
-    const res = await fetch("/api/post", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ room: currentRoom(), body }) });
-    const saved = await res.json();
-    if (saved && saved.error) throw new Error(saved.error);
-    $("#body").value = "";
-    render(saved);
-  } catch (err) {
-    $("#log").insertAdjacentHTML("beforeend",
-      `<div class="msg violation">${escapeHtml(String(err.message || err))}</div>`);
-  }
-});
-
-// Which room this page is showing: the one in the address, else the lobby.
-function currentRoom() {
-  return new URLSearchParams(location.search).get("room") || "lobby";
-}
-
-document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-signin]");
-  // A plain link is followed by the browser itself; the handler only covers a middle click
-  // or a browser that ignored the href.
-  if (b && !b.getAttribute("href")) { e.preventDefault(); startSignIn(b.dataset.signin); }
-});
-
-// Returned from a provider that had to leave the frame: the session is there, take it.
-async function takeSession() {
-  if (identity.user) return;
-  await identify();
-  if (identity.user) {
-    try { localStorage.removeItem(SIGNIN_KEY); } catch {}
-    connect();
-  }
-}
-window.addEventListener("focus", takeSession);
-window.addEventListener("pageshow", takeSession);
-// The sign-in window sends a nudge when it has set the session; a nudge is not trusted, it only
-// says "look again". The cookie is what actually decides.
-window.addEventListener("message", (e) => {
-  if (e.origin !== location.origin) return;
-  if (e.data && e.data.type === "laegos:signed-in") takeSession();
-});
-if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
-{
-  const own = $("#openOwn");
-  if (own) {
-    own.href = location.origin + "/chat?room=" + encodeURIComponent(currentRoom());
-    if (!FRAMED) own.parentElement.style.display = "none";
-  }
-}
-// The provider sent us back to this same room: the session is set, so pick it up now.
-takeSession();
+// The line under the boxes: the same letter, for someone who has no password yet.
+$("#sendTemp").onclick = () => {
+  $("#passBox").value = "";
+  signInTried = false;
+  signInNow(null);
+};
 
 // Your own name and picture, saved in two calls and nothing else.
 $("#meRow").addEventListener("submit", async (e) => {
@@ -692,11 +353,7 @@ $("#meRow").addEventListener("submit", async (e) => {
   } catch { note.textContent = "The site could not be reached."; }
 });
 
-$("#emailLogin").addEventListener("submit", askForCode);
-$("#passLogin").addEventListener("submit", usePassword);
-$("#passwordForm")?.addEventListener("submit", (e) => (emailForCode ? savePassword(e) : usePassword(e)));
-
-$("#emailCodeForm")?.addEventListener("submit", useCode);
+$("#signinForm").addEventListener("submit", signInNow);
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

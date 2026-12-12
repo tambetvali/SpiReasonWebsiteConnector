@@ -93,7 +93,11 @@ export async function openCollection(env) {
 
 // "https://registry/gate" -> "/gate"; "https://registry" -> "/". One route name for both hosts.
 function routeName(request, ...prefixes) {
-  let path = new URL(request.url).pathname || "/";
+  // A route name ("/user") is passed as is: only a real address has a scheme to parse. A plain object
+  // with a `url` field is the Node host's own shape and is treated the same way.
+  if (typeof request === "string") return request;
+  const url = String(request.url || "");
+  let path = url.includes("://") ? (new URL(url).pathname || "/") : url || "/";
   for (const prefix of prefixes) {
     const head = `/${prefix}`;
     if (path === head) return "/";
@@ -180,6 +184,19 @@ export class NodeRegistry {
         const users = await this.users();
         const list = Object.values(users).filter((u) => u.visible || body.includeHidden);
         return this.json(list.map((u) => this.publicUser(u, body)));
+      }
+      // The password hash, kept apart from the user record: a catalog listing can never carry it.
+      case "/password/get": {
+        const table = await this.col.read("passwd", {});
+        const row = table[body.id];
+        return this.json({ id: body.id, hash: row ? row.hash : "" });
+      }
+      case "/password": {
+        if (!body.id || !body.hash) return this.json({ error: "id and hash are required" }, 400);
+        const table = await this.col.read("passwd", {});
+        table[body.id] = { hash: String(body.hash), updated_at: now(), temporary: body.temporary ? 1 : 0 };
+        await this.col.write("passwd", table);
+        return this.json({ ok: true });
       }
       case "/report": {
         const reports = await this.col.read("reports", []);
@@ -444,7 +461,8 @@ const TYPES = {
 };
 
 async function serveStatic(pathname) {
-  const aliases = { "/": "index.html", "/chat": "chat.html", "/embed": "embed.html", "/embed/": "embed.html" };
+  const aliases = { "/": "index.html", "/chat": "chat.html", "/embed": "embed.html", "/embed/": "embed.html",
+    "/password": "password.html", "/password/": "password.html" };
   const rel = aliases[pathname] || pathname.replace(/^\//, "");
   const path = join(PUBLIC, rel);
   if (!path.startsWith(PUBLIC) || !existsSync(path)) return null;

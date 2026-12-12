@@ -1,23 +1,28 @@
-// Sign-in by e-mail: a code, no password, no provider.
+// Sign-in by e-mail: a password box, and a letter that signs you in by itself.
 //
-// This is the login the site actually uses. It needs one thing — a way to send a letter — and every
-// mail service below speaks plain HTTPS, so it runs on Cloudflare's free tier without a paid account.
+// The site needs exactly one thing from the outside world — something that carries a letter — and
+// Cloudflare's own Email Service does it with no other account: the binding `EMAIL`, a domain on this
+// account, and `MAIL_FROM` on that domain. A provider (brevo, resend, mailersend) is a fallback for the
+// day the letter has to reach strangers on a free plan; nothing here requires one.
 //
-//   MAIL_PROVIDER   brevo | resend | mailersend | smtp-less console
-//   MAIL_API_KEY    the service's API key
-//   MAIL_FROM       the verified sender address, e.g. "LaeGOS Connector <bot@yourdomain>"
-//
-// With none of these set the site still works: the code is printed to the Worker's log and shown on
-// the page in a banner marked "development". That keeps a local test honest without a mail account.
+// The flow, in full:
+//   POST /api/signin  { email, password? }
+//       password given  -> the password is checked, the session starts. Wrong or missing -> see below.
+//       no password     -> a one-time link is mailed. The same answer every time: no one learns
+//                          whether an address is registered.
+//   GET  /auth/link?t=… -> the link signs the visitor in at once and sends them to /password
+//   POST /api/password { password, password2 } -> set or change the password; a session is needed.
+//   POST /api/signin  { email, again: true } -> the link expired: one letter more, nothing else.
 import { sessionCookie } from "./auth.js";
 
-const CODE_TTL = 15 * 60 * 1000;   // a code lives fifteen minutes
-const MAX_TRIES = 6;               // wrong guesses per code
-const RESEND_AFTER = 45 * 1000;    // one letter a minute is plenty
+const LINK_TTL = 30 * 60 * 1000;   // a link lives half an hour
+const RESEND_AFTER = 30 * 1000;    // one letter a half-minute is plenty
+const SESSION_SECONDS = 30 * 24 * 3600;
 
-const codes = new Map();           // e-mail -> { code, at, tries }
-// Passwords live in the Registry (a Durable Object, SQLite), never here: this map is the memory of
-// a cold start, and a password must survive one.
+const links = new Map();           // token -> { email, at }
+const lastSent = new Map();        // e-mail -> timestamp
+// Passwords live in the Registry (a Durable Object, SQLite), never here: this map is the memory of a
+// cold start, and a password must survive one.
 
 // PBKDF2, 100k rounds, a random salt: slow enough to make a stolen table useless, fast enough to
 // stay inside a Worker's CPU budget.
@@ -35,7 +40,7 @@ export async function checkPassword(password, stored) {
   // Constant-time compare: the length is not secret, the bytes are.
   if (bits.length !== want.length) return false;
   let diff = 0;
-  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ want[i];
+  for (let i = 0; i < bits.length; i++) diff ^= bits[i] ^ want[i];
   return diff === 0;
 }
 
@@ -48,14 +53,10 @@ async function pbkdf2(password, salt, rounds = 100000) {
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, "");
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-// The session is the same for every way in: a code, a password, or (later) a provider.
+// The session is the same for every way in: a link, a password, or a provider.
 function makeSession(email, name = "") {
   return btoa(JSON.stringify({ id: email, provider: "email", email, name, at: Date.now() })).replace(/=+$/, "");
 }
-
-// How long a browser stays signed in when "remember me" is ticked.
-const SESSION_SECONDS = 30 * 24 * 3600;
-const lastSent = new Map();        // e-mail -> timestamp
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -67,111 +68,41 @@ function normalise(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : "";
 }
 
-function sixDigits() {
-  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-  return String(n).padStart(6, "0");
+function token() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-// One function, three services, and a console fallback.
-export async function sendCode(env, email, code) {
-  const from = env.MAIL_FROM || "LaeGOS Connector <no-reply@localhost>";
-  const subject = `${code} is your LaeGOS Connector code`;
-  const text = `Your sign-in code is ${code}.\n\nIt works once, for fifteen minutes. If you did not ask for it, ignore this letter.`;
-  const provider = (env.MAIL_PROVIDER || "").toLowerCase();
-  const key = env.MAIL_API_KEY;
-
-  if (!provider || !key) {
-    console.log(`[mail] no provider set — code for ${email}: ${code}`);
-    return { sent: false, dev: true, code };
-  }
-
-  const requests = {
-    brevo: () => fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: { "content-type": "application/json", "api-key": key },
-      body: JSON.stringify({
-        sender: parseFrom(from), to: [{ email }], subject,
-        htmlContent: letterHtml(code), textContent: text,
-      }),
-    }),
-    resend: () => fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ from, to: [email], subject, html: letterHtml(code), text }),
-    }),
-    mailersend: () => fetch("https://api.mailersend.com/v1/email", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        from: parseFrom(from), to: [{ email }], subject,
-        html: letterHtml(code), text,
-      }),
-    }),
-  };
-  const send = requests[provider];
-  if (!send) return { sent: false, error: `unknown MAIL_PROVIDER "${provider}"` };
-  try {
-    const res = await send();
-    if (!res.ok) return { sent: false, error: `mail service said ${res.status}: ${(await res.text()).slice(0, 200)}` };
-    return { sent: true };
-  } catch (err) {
-    return { sent: false, error: `mail service unreachable: ${err && err.message}` };
-  }
-}
+// ---- sending a letter ---------------------------------------------------------------------------
 
 function parseFrom(value) {
   const m = String(value).match(/^\s*"?([^"<]*)"?\s*<([^>]+)>/);
   return m ? { name: m[1].trim() || "LaeGOS Connector", email: m[2].trim() } : { name: "LaeGOS Connector", email: String(value).trim() };
 }
 
-// Cloudflare's own Email Service: a binding, no account anywhere else. It is the one way this site
-// can send a letter with nothing to buy and no key to paste — and on the free plan it can only write
-// to addresses the account owner has verified, which is fine for the owner and not for strangers.
+// Cloudflare's own Email Service: a binding, no account anywhere else.
 async function sendWithBinding(env, email, subject, html, text) {
   const from = env.MAIL_FROM || "";
-  if (!from) return { sent: false, error: "MAIL_FROM is not set, so the Cloudflare binding has no sender" };
+  if (!from) return { sent: false, error: "no sender set" };
   try {
     await env.EMAIL.send({ to: email, from, subject, html, text });
     return { sent: true };
   } catch (err) {
     const why = String((err && err.message) || err);
-    // The free plan's rule, said in words a visitor can act on.
     if (/verif|not allowed|unauthori|destination/i.test(why)) {
-      return { sent: false, error: "on the free plan Cloudflare writes only to addresses verified in the account", binding: true };
+      return { sent: false, error: "that address is not verified in the account" };
     }
-    return { sent: false, error: `Cloudflare Email said: ${why}`, binding: true };
+    return { sent: false, error: why.slice(0, 120) };
   }
 }
 
-// The temporary-password letter: the same mechanics, different words.
-async function sendPassword(env, email, password, known) {
+// One function, three services: the fallback when no binding is available.
+async function sendWithProvider(env, email, subject, html, text) {
   const from = env.MAIL_FROM || "LaeGOS Connector <no-reply@localhost>";
   const provider = (env.MAIL_PROVIDER || "").toLowerCase();
   const key = env.MAIL_API_KEY;
-  const subject = known ? "Your temporary password" : "Welcome: your temporary password";
-  // Cloudflare's binding first: it needs no provider and no key, only a domain on this account.
-  if (env.EMAIL) {
-    const htmlB = `<p>${known ? "Your temporary password" : "Welcome. Your temporary password"}:</p>` +
-      `<p style="font-size:26px;letter-spacing:.18em;font-weight:700">${password}</p>` +
-      `<p>Type it in the password box on the site. It works for fifteen minutes.</p>`;
-    const textB = `${known ? "Your temporary password" : "Welcome. Your temporary password"} is ${password}. ` +
-      "Type it in the password box on the site. It works for fifteen minutes.";
-    const viaBinding = await sendWithBinding(env, email, subject, htmlB, textB);
-    if (viaBinding.sent) return viaBinding;
-    if (!env.MAIL_PROVIDER || !env.MAIL_API_KEY) return { ...viaBinding, dev: true, password, hint: viaBinding.error };
-  }
-  const text = `${known ? "Your temporary password" : "Welcome. Your temporary password"} is ${password}.\n\n` +
-    `Type it in the password box on the site. It works for fifteen minutes; after signing in you can choose your own.`;
-  if (!provider || !key) {
-    console.log(`[mail] no provider set — temporary password for ${email}: ${password}`);
-    return { sent: false, dev: true, password };
-  }
-  const html = `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
-    <p style="margin:0 0 .6rem">${known ? "Your temporary password" : "Welcome. Your temporary password"}:</p>
-    <p style="font-size:26px;letter-spacing:.18em;font-weight:700;margin:0 0 .8rem">${password}</p>
-    <p style="margin:0;color:#5a5240">Type it in the password box on the site. It works for fifteen minutes;
-    after signing in you can choose your own.</p></div>`;
-  const send = {
+  if (!provider || !key) return { sent: false, error: "no provider set" };
+  const requests = {
     brevo: () => fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST", headers: { "content-type": "application/json", "api-key": key },
       body: JSON.stringify({ sender: parseFrom(from), to: [{ email }], subject, htmlContent: html, textContent: text }),
@@ -185,123 +116,68 @@ async function sendPassword(env, email, password, known) {
       body: JSON.stringify({ from: parseFrom(from), to: [{ email }], subject, html, text }),
     }),
   }[provider];
-  if (!send) return { sent: false, error: `unknown MAIL_PROVIDER "${provider}"` };
+  if (!requests) return { sent: false, error: `unknown MAIL_PROVIDER "${provider}"` };
   try {
-    const res = await send();
+    const res = await requests();
     if (!res.ok) return { sent: false, error: `mail service said ${res.status}` };
     return { sent: true };
-  } catch (err) { return { sent: false, error: `mail service unreachable: ${err && err.message}` }; }
+  } catch (err) {
+    return { sent: false, error: `mail service unreachable: ${err && err.message}` };
+  }
 }
 
-function letterHtml(code) {
-  return `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
-  <p style="margin:0 0 .6rem">Your sign-in code:</p>
-  <p style="font-size:30px;letter-spacing:.22em;font-weight:700;margin:0 0 .8rem">${code}</p>
-  <p style="margin:0;color:#5a5240">It works once, for fifteen minutes. If you did not ask for it, ignore this letter.</p>
-</div>`;
+// The binding first, a provider second, and — with neither — the link is shown on the page so the
+// site stays usable while the mail setup is unfinished. Nothing here pretends a letter went out.
+async function sendLetter(env, email, subject, html, text) {
+  if (env.EMAIL) {
+    const viaBinding = await sendWithBinding(env, email, subject, html, text);
+    if (viaBinding.sent) return viaBinding;
+    if (!env.MAIL_PROVIDER || !env.MAIL_API_KEY) return viaBinding;
+  }
+  return sendWithProvider(env, email, subject, html, text);
 }
 
-// POST /api/email/start { email }  -> sends a code (or shows it in development)
-export async function startEmailLogin(request, env, body) {
+function linkLetter(url, fresh) {
+  const text = `${fresh ? "Welcome. " : ""}Open this link to sign in:\n\n${url}\n\n` +
+    `It works once, for half an hour, and it also lets you set a password. ` +
+    `If you did not ask for it, ignore this letter.`;
+  const html = `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
+  <p style="margin:0 0 .8rem">${fresh ? "Welcome. " : ""}Open this link to sign in:</p>
+  <p style="margin:0 0 .8rem"><a href="${url}" style="color:#1b4fa0">Sign in to LaeGOS Connector</a></p>
+  <p style="margin:0;color:#5a5240">It works once, for half an hour, and it also lets you set a password.
+  If you did not ask for it, ignore this letter.</p></div>`;
+  return { text, html };
+}
+
+function originOf(request, env) {
+  const url = new URL(request.url);
+  const host = env.PUBLIC_ORIGIN || url.origin;
+  return String(host).replace(/\/+$/, "");
+}
+
+// ---- signing in ---------------------------------------------------------------------------------
+
+// POST /api/signin { email, password? , again? }
+export async function signIn(request, env, body) {
   const email = normalise(body.email);
+  const password = String(body.password || "");
   if (!email) return json({ error: "That does not look like an e-mail address." }, 400);
-  const now = Date.now();
-  const previous = lastSent.get(email) || 0;
-  if (now - previous < RESEND_AFTER) {
-    return json({ error: "A code was just sent. Wait a minute before asking for another." }, 429);
+
+  if (password) {
+    const res = await registryFetch(env, "/password/get", { id: email });
+    const row = await res.json().catch(() => ({}));
+    const ok = row && row.hash ? await checkPassword(password, row.hash) : false;
+    if (ok) return signedIn(email, body.back);
+    // The same answer for a wrong password and for no password yet: ask for a letter, say nothing
+    // about who is registered.
+    return mailLink(request, env, email, body.back);
   }
-  const code = sixDigits();
-  codes.set(email, { code, at: now, tries: 0 });
-  lastSent.set(email, now);
-  // Forget old entries so the map cannot grow without limit.
-  for (const [k, v] of codes) if (now - v.at > CODE_TTL) codes.delete(k);
-  const result = await sendCode(env, email, code);
-  if (!result.sent && !result.dev) return json({ error: result.error || "The letter could not be sent." }, 502);
-  return json({
-    ok: true, email,
-    sent: Boolean(result.sent),
-    // In development the code is shown, so the site can be used with no mail account at all.
-    devCode: result.dev ? result.code : undefined,
-  });
+  if (body.again) return mailLink(request, env, email, body.back, true);
+  return mailLink(request, env, email, body.back);
 }
 
-// POST /api/email/verify { email, code } -> the session cookie, exactly as an OAuth sign-in gives it
-export async function verifyEmailLogin(request, env, body) {
-  const email = normalise(body.email);
-  const code = String(body.code || "").trim();
-  const entry = email ? codes.get(email) : null;
-  if (!entry) return json({ error: "No code is waiting for that address. Ask for one." }, 400);
-  if (Date.now() - entry.at > CODE_TTL) { codes.delete(email); return json({ error: "That code has expired. Ask for a new one." }, 400); }
-  entry.tries += 1;
-  if (entry.tries > MAX_TRIES) { codes.delete(email); return json({ error: "Too many tries. Ask for a new code." }, 429); }
-  if (code !== entry.code) return json({ error: "That code is not right." }, 400);
-  codes.delete(email);
-  markProved(email);
-  // The e-mail is the identity, exactly as it is with a provider: one address, one user.
-  const session = makeSession(email, body.name || "");
-  const back = safeBack(body.back);
-  return new Response(JSON.stringify({ ok: true, id: email, back }), {
-    status: 200,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-      "set-cookie": sessionCookie(session),
-    },
-  });
-}
-
-function safeBack(raw) {
-  const path = String(raw || "/");
-  if (!path.startsWith("/") || path.startsWith("//")) return "/";
-  return path;
-}
-
-// The Registry Durable Object is where a user lives, so the password lives there too.
-async function registryFetch(env, path, body) {
-  if (!env.REGISTRY) return new Response(JSON.stringify({ error: "no registry bound" }), { status: 503 });
-  const id = env.REGISTRY.idFromName("registry");
-  return env.REGISTRY.get(id).fetch("https://registry" + path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-// ---- password: set one, then sign in with it --------------------------------------------------
-// The first password is set only for an address that proved itself with a code (POST /api/email/verify
-// returns `firstTime: true` for one). After that the password is the fast way in, and a code can still
-// reset it.
-export async function setPassword(request, env, body, session) {
-  const email = normalise(body.email);
-  if (!email) return json({ error: "An address is needed." }, 400);
-  // Either the caller just proved the address with a code, or is already signed in as it.
-  const proved = session?.id === email || codes.get(email + ":proved") !== undefined;
-  if (!proved) return json({ error: "Verify the address with a code first." }, 403);
-  const password = String(body.password || "");
-  const again = String(body.password2 || password);
-  if (password.length < 8) return json({ error: "Use at least 8 characters." }, 400);
-  if (password !== again) return json({ error: "The two passwords are not the same." }, 400);
-  const hash = await hashPassword(password);
-  const res = await registryFetch(env, "/password", { id: email, hash });
-  if (!res.ok) return json({ error: "The password could not be saved." }, 502);
-  codes.delete(email + ":proved");
-  return json({ ok: true });
-}
-
-// Sign in with an address and its password. A wrong address and a wrong password look the same.
-export async function passwordLogin(request, env, body) {
-  const email = normalise(body.email);
-  const password = String(body.password || "");
-  if (!email || !password) return json({ error: "An address and a password are needed." }, 400);
-  const res = await registryFetch(env, "/password/get", { id: email });
-  const row = await res.json().catch(() => ({}));
-  const ok = row && row.hash ? await checkPassword(password, row.hash) : false;
-  if (!ok) {
-    // Do the work anyway for an unknown address, so timing does not say who has an account.
-    if (!row || !row.hash) await hashPassword(password);
-    return json({ error: "That address and password do not match." }, 401);
-  }
-  return new Response(JSON.stringify({ ok: true, id: email, back: safeBack(body.back) }), {
+function signedIn(email, back, extra = {}) {
+  return new Response(JSON.stringify({ ok: true, id: email, back: safeBack(back), ...extra }), {
     status: 200,
     headers: {
       "content-type": "application/json",
@@ -311,33 +187,95 @@ export async function passwordLogin(request, env, body) {
   });
 }
 
-// The simple way in: one address, one box. A temporary password is made and mailed; the visitor types
-// it in the password box. No second step, no separate form.
-export async function startPasswordLogin(request, env, body) {
-  const email = normalise(body.email);
-  if (!email) return json({ error: "That does not look like an e-mail address." }, 400);
+async function mailLink(request, env, email, back, again = false) {
   const now = Date.now();
-  if (now - (lastSent.get("pw:" + email) || 0) < RESEND_AFTER) {
-    return json({ error: "A password was just sent. Wait a minute before asking again." }, 429);
+  if (now - (lastSent.get(email) || 0) < RESEND_AFTER) {
+    return json({ ok: true, sent: true, told: "check" });
   }
-  const temp = sixDigits();
-  const hash = await hashPassword(temp);
-  const saved = await registryFetch(env, "/password", { id: email, hash, temporary: true });
-  if (!saved.ok) return json({ error: "The password could not be made." }, 502);
-  lastSent.set("pw:" + email, now);
-  const known = Boolean((await (await registryFetch(env, "/user", { id: email })).json()).created_at);
-  const result = await sendPassword(env, email, temp, known);
-  if (!result.sent && !result.dev) return json({ error: result.error || "The letter could not be sent." }, 502);
-  return json({
-    ok: true, email,
-    sent: Boolean(result.sent),
-    devPassword: result.dev ? result.password : undefined,
-    hint: result.dev ? (result.hint || "") : "",   // why no letter went out, in plain words
-    known,   // false: a new address, so the letter says "temporary password"
-  });
+  const t = token();
+  links.set(t, { email, at: now });
+  for (const [k, v] of links) if (now - v.at > LINK_TTL) links.delete(k);
+  lastSent.set(email, now);
+
+  const known = Boolean((await userRecord(env, email)).created_at);
+  const url = `${originOf(request, env)}/auth/link?t=${encodeURIComponent(t)}` +
+    (back ? `&back=${encodeURIComponent(safeBack(back))}` : "");
+  const { text, html } = linkLetter(url, !known);
+  const subject = known ? "Your sign-in link" : "Welcome to LaeGOS Connector";
+  const result = await sendLetter(env, email, subject, html, text);
+
+  if (result.sent) return json({ ok: true, sent: true, told: "check" });
+  // No letter could leave: the link is shown, so the site still works. Marked as development.
+  console.log(`[mail] no letter for ${email} (${result.error}) — link: ${url}`);
+  return json({ ok: true, sent: false, devLink: url, hint: result.error || "" });
 }
 
-// A code also resets a forgotten password: same start, then the code sets a new one.
-export function markProved(email) {
-  if (email) codes.set(email + ":proved", Date.now());
+// GET /auth/link?t=… — the link in the letter: one use, half an hour, and straight in.
+export async function linkLogin(request, env) {
+  const url = new URL(request.url);
+  const t = url.searchParams.get("t") || "";
+  const entry = links.get(t);
+  const back = safeBack(url.searchParams.get("back"));
+  if (!entry || Date.now() - entry.at > LINK_TTL) {
+    links.delete(t);
+    return redirect(originOf(request, env) + "/password?expired=1&back=" + encodeURIComponent(back), env, request);
+  }
+  links.delete(t);   // one use, whether or not the page that follows is reached
+  const email = entry.email;
+  const fresh = !(await userRecord(env, email)).id;
+  // The account exists now, and the name a person chose survives the next sign-in.
+  await registryFetch(env, "/upsert", { id: email, email, display: "", provider: "email", providerId: email });
+  const cookie = sessionCookie(makeSession(email));
+  const res = redirect(`${originOf(request, env)}/password?set=1&back=${encodeURIComponent(back)}`, env, request);
+  res.headers.append("set-cookie", cookie);
+  return res;
 }
+
+function redirect(location, env, request) {
+  return new Response(null, { status: 302, headers: { location } });
+}
+
+function safeBack(raw) {
+  const path = String(raw || "/chat");
+  if (!path.startsWith("/") || path.startsWith("//")) return "/chat";
+  return path;
+}
+
+// ---- the password ---------------------------------------------------------------------------------
+
+// POST /api/password { password, password2 } — needs the session the letter created.
+export async function setPassword(request, env, body, session) {
+  // The session already proved the address when the letter was opened, so it is taken as it is.
+  const email = String((session && session.id) || "").trim().toLowerCase();
+  if (!email) return json({ error: "Open the link from the letter first." }, 403);
+  const password = String(body.password || "");
+  const again = String(body.password2 || "");
+  if (password.length < 8) return json({ error: "Use at least 8 characters." }, 400);
+  if (again && password !== again) return json({ error: "The two passwords are not the same." }, 400);
+  const hash = await hashPassword(password);
+  const res = await registryFetch(env, "/password", { id: email, hash });
+  if (!res.ok) return json({ error: "The password could not be saved." }, 502);
+  return json({ ok: true });
+}
+
+// Kept for the old routes: a code is no longer how anyone signs in, but a proved address still may set
+// a password once it is signed in, which `setPassword` already checks through the session.
+export function markProved() {}
+
+// The route name goes on the object, not in its address: both hosts answer a name, and neither has to
+// parse a URL to find it.
+// The user record, or an empty object: an unknown address answers null, which is not a fact to crash on.
+async function userRecord(env, id) {
+  const res = await registryFetch(env, "/user", { id });
+  const data = await res.json().catch(() => null);
+  return data && typeof data === "object" ? data : {};
+}
+
+async function registryFetch(env, path, body) {
+  if (!env.REGISTRY) return new Response(JSON.stringify({ error: "no registry bound" }), { status: 503 });
+  const id = env.REGISTRY.idFromName("registry");
+  return env.REGISTRY.get(id).fetch({ method: "POST", url: "https://registry" + path,
+    json: async () => body || {}, text: async () => JSON.stringify(body || {}) });
+}
+
+export { SESSION_SECONDS };

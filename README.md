@@ -167,6 +167,23 @@ Paste this on spireason.neocities.org, where the applet should stand:
   loading="lazy" referrerpolicy="no-referrer"></iframe>
 ```
 
+## Deploying to Cloudflare Workers
+
+This is the host that keeps the chat alive: real WebSockets, Durable Objects with SQLite,
+unlimited static assets, free tier with no card.
+
+```bash
+npx wrangler login          # once, in a browser
+npx wrangler deploy         # builds and uploads `src/index.js` + `public/`
+npx wrangler deploy --dry-run   # check the config first, uploads nothing
+```
+
+`wrangler.toml` already binds the three Durable Objects (`Registry`, `ChatRoom`, `SpamGate`),
+serves `public/` as assets and sets the non-secret variables. Add secrets in the dashboard or with
+`wrangler secret put OPENAI_API_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and the same for
+the other identity providers. After a deploy, `https://laegos-connector.<your-subdomain>.workers.dev`
+serves the site, `/chat`, `/embed` and both MCP surfaces, with working sockets.
+
 ## Deploying to Vercel
 
 `vercel.json` and `api/index.mjs` make the whole connector one serverless function: every route,

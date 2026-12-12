@@ -201,61 +201,13 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
-// In place: the provider's round trip runs in a hidden frame inside this page. The cookie is set on
-// this origin, the chat notices it and reconnects itself — same room, no popup, no second view.
-// A provider that refuses to be framed is the one case that uses the whole tab, and it comes back
-// to this same room.
-let signinPoll = null;
-const SIGNIN_KEY = "laegos.signinAt";
-
+// Sign-in is one thing: go to the provider, come back here. No frame, no popup, no second view —
+// the browser leaves the page and returns to this same room, already signed in. That is the
+// simplest thing that can possibly work, so it is the thing that is done.
 function startSignIn(key) {
   const back = `/chat?room=${encodeURIComponent(currentRoom())}`;
-  const url = `/auth/${key}?back=${encodeURIComponent(back)}`;
-  const bar = $("#signinButtons");
-  const label = key.replace(/^./, (c) => c.toUpperCase());
-  if (bar) bar.innerHTML = `<span class="hint">Signing in with ${label}…</span>`;
   try { localStorage.setItem(SIGNIN_KEY, String(Date.now())); } catch {}
-  let frame = $("#signinFrame");
-  if (!frame) {
-    frame = document.createElement("iframe");
-    frame.id = "signinFrame";
-    frame.title = "Sign in";
-    frame.allow = "clipboard-write";
-    // Light card, readable text: the provider's own page decides its colours, but the frame
-    // around it must never look like a dead grey box.
-    frame.style.cssText = "position:fixed;right:8px;bottom:8px;width:min(360px,94vw);height:min(480px,70vh);" +
-      "border:1px solid var(--line);border-radius:12px;background:#fff;color:#101a2e;z-index:50;display:none;" +
-      "box-shadow:0 8px 28px rgba(0,0,0,.35)";
-    document.body.appendChild(frame);
-  }
-  frame.style.display = "block";
-  // If the provider will not be framed, say so and use this tab — a blank frame is the one
-  // outcome that must never happen.
-  frame.onload = () => {
-    try {
-      const href = frame.contentWindow.location.href;
-      if (href && href !== "about:blank" && !href.startsWith(location.origin)) {
-        frame.style.display = "none";
-        const again = $("#signinButtons");
-        if (again) again.innerHTML = `<span class="hint">${label} must open in this tab — continuing…</span>`;
-        location.href = url;
-      }
-    } catch { /* cross-origin: the frame loaded a real page, which is what we want */ }
-  };
-  clearInterval(signinPoll);
-  signinPoll = setInterval(async () => {
-    try {
-      const me = await (await fetch("/api/whoami", { cache: "no-store" })).json();
-      if (me && me.id) {
-        clearInterval(signinPoll);
-        frame.style.display = "none";
-        frame.src = "about:blank";
-        try { localStorage.removeItem(SIGNIN_KEY); } catch {}
-        await identify();
-        connect();
-      }
-    } catch { /* keep waiting */ }
-  }, 1200);
+  location.assign(`/auth/${key}?back=${encodeURIComponent(back)}`);
 }
 
 // This browser's own anonymous name, kept so a returning visitor is the same person and a
@@ -472,19 +424,24 @@ function currentRoom() {
   return new URLSearchParams(location.search).get("room") || "lobby";
 }
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { const f = $("#signinFrame"); if (f) { f.style.display = "none"; f.src = "about:blank"; } }
-});
-
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-signin]");
   if (b) { e.preventDefault(); startSignIn(b.dataset.signin); }
 });
 
 // Returned from a provider that had to leave the frame: the session is there, take it.
-window.addEventListener("focus", async () => {
-  if (!identity.user) { await identify(); if (identity.user) connect(); }
-});
+async function takeSession() {
+  if (identity.user) return;
+  await identify();
+  if (identity.user) {
+    try { localStorage.removeItem(SIGNIN_KEY); } catch {}
+    connect();
+  }
+}
+window.addEventListener("focus", takeSession);
+window.addEventListener("pageshow", takeSession);
+// The provider sent us back to this same room: the session is set, so pick it up now.
+takeSession();
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

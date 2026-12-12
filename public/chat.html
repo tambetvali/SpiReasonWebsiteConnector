@@ -127,6 +127,18 @@ function query() {
   };
 }
 
+// Without a socket, history and presence come from the same API the site uses.
+let pulled = false;
+async function loadHistoryOnce() {
+  if (pulled) return;
+  pulled = true;
+  try {
+    const q = query();
+    const messages = await (await fetch("/api/messages?" + new URLSearchParams({ room: currentRoom(), window: q.window, sort: q.sort, hideFlags: q.hideFlags }))).json();
+    if (Array.isArray(messages) && messages.length) { $("#log").innerHTML = ""; messages.forEach(render); }
+  } catch { /* nothing to show yet */ }
+}
+
 function connect() {
   if (ws) { try { ws.close(); } catch {} }
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -143,8 +155,10 @@ function connect() {
     else if (msg.type === "vote") noteVote(msg);
     else if (msg.type === "error") { $("#log").insertAdjacentHTML("beforeend", `<div class="msg violation">${escapeHtml(msg.error)}</div>`); }
   };
+  ws.onerror = () => {};
   ws.onclose = () => {
     // Opened as a plain file (no server behind it): say so once instead of reconnecting forever.
+    loadHistoryOnce();
     if (location.protocol === "file:") {
       $("#log").innerHTML = '<div class="msg"><b>Laegna SpiReason bot</b><div>The chat connects when this page is served by the connector. This copy is only the interface.</div></div>';
       return;
@@ -220,13 +234,34 @@ document.addEventListener("click", async (e) => {
   }
 });
 
-$("#say").addEventListener("submit", (e) => {
+$("#say").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = $("#body").value.trim();
-  if (!body || !ws || ws.readyState !== 1) return;
-  ws.send(JSON.stringify({ type: "say", body }));
-  $("#body").value = "";
+  if (!body) return;
+  // A socket where the host keeps one open (Render, Cloudflare); otherwise a plain POST,
+  // because a serverless function cannot hold a socket. Either way the message goes through.
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: "say", body }));
+    $("#body").value = "";
+    return;
+  }
+  try {
+    const res = await fetch("/api/post", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: currentRoom(), body }) });
+    const saved = await res.json();
+    if (saved && saved.error) throw new Error(saved.error);
+    $("#body").value = "";
+    render(saved);
+  } catch (err) {
+    $("#log").insertAdjacentHTML("beforeend",
+      `<div class="msg violation">${escapeHtml(String(err.message || err))}</div>`);
+  }
 });
+
+// Which room this page is showing: the one in the address, else the lobby.
+function currentRoom() {
+  return new URLSearchParams(location.search).get("room") || "lobby";
+}
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

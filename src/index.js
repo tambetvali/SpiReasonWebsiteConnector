@@ -271,6 +271,28 @@ export default {
           }
 
           case "/api/messages": return json(await chatApi(env, "/history", body));
+          // Posting without a socket: a serverless function cannot hold one, so the page
+          // sends here and the next read picks the message up.
+          case "/api/post": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const kick = await reg(env, "/kick", { id: session.id });
+            if (kick && kick.kicked) return json({ error: "a fresh enforced violation blocks posting" }, 403);
+            const text = String(body.body || "").trim();
+            if (!text) return json({ error: "empty message" }, 400);
+            const verdict = await (async () => {
+              const res = await env.SPAM.get(env.SPAM.idFromName("gate")).fetch({ method: "POST", url: "https://gate/check",
+                json: async () => ({ text, author: session.id }) });
+              return res.json();
+            })();
+            if (verdict && verdict.blocked) return json({ error: "message flagged and not posted" }, 400);
+            const meFull = await reg(env, "/user", { id: session.id });
+            const saved = await chatApi(env, "/post", {
+              room: body.room || "lobby", body: text, author: session.id,
+              display: (meFull && (meFull.display || meFull.handle)) || session.id,
+              flags: (verdict && verdict.bit) || 0,
+            });
+            return json(saved, saved && saved.error ? 400 : 200);
+          }
           case "/api/report": {
             if (!session) return json({ error: "sign in first" }, 401);
             return json(await reg(env, "/report", { ...body, target: body.target, source: session.id }));

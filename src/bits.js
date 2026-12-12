@@ -43,6 +43,19 @@ const TITLES = {
   19: "Approach", 20: "Contemplation", 23: "Splitting Apart", 25: "Innocence",
 };
 
+// One trigram on its own: the three positive bits, or any three-bit window.
+export function trigram(bits) {
+  const value = bits & 7;
+  const t = TRIGRAMS[value];
+  return {
+    bits: value,
+    glyph: t.glyph,
+    name: t.name,
+    element: t.image,
+    lines: [0, 1, 2].map((i) => ({ index: i + 1, solid: (value >> i) & 1 })),
+  };
+}
+
 export function hexagram(bits) {
   const low = bits & 7;
   const high = (bits >> 3) & 7;
@@ -100,19 +113,33 @@ export function compareUsers(a, b, { direction = "asc", axis = "strength", hideF
   return sortKey(bb, "asc") - sortKey(ab, "asc");
 }
 
-// Scores are not universal: a vote counts through the voter's own bits.
+// Scores are not universal: a vote counts through the voter's own bits. A stranger's vote
+// is a whisper, a trusted voter's is the vote that carries the score.
+// Integer weights only: a tenth of a point is a rounding trap, and these scale by ten.
+export const VOTE_WEIGHT = { none: 1, interesting: 5, verified: 10, trust: 20 };
+
+export function voteWeight(voterBits) {
+  if (hasBit(voterBits, BITS.TRUST)) return VOTE_WEIGHT.trust;
+  if (hasBit(voterBits, BITS.VERIFIED)) return VOTE_WEIGHT.verified;
+  if (hasBit(voterBits, BITS.INTERESTING)) return VOTE_WEIGHT.interesting;
+  return VOTE_WEIGHT.none;
+}
+
 export function weightedScore(votes) {
+  const list = Array.isArray(votes) ? votes : [];
   let sum = 0;
   let weight = 0;
-  for (const v of votes) {
-    const value = typeof v === "object" && v !== null ? v.value : v;
-    const voterBits = (typeof v === "object" && v !== null ? v.voterBits : 0) || 0;
-    const w = 1 + 2 * hasBit(voterBits, BITS.TRUST) + hasBit(voterBits, BITS.VERIFIED) +
-      0.5 * hasBit(voterBits, BITS.INTERESTING);
-    sum += (Number(value) || 0) * w;
+  for (const entry of list) {
+    const isObject = entry !== null && typeof entry === "object";
+    const value = Number(isObject ? entry.value : entry) || 0;
+    const voterBits = Number((isObject ? entry.voterBits : 0) || 0);
+    const w = voteWeight(voterBits);
+    sum += value * w;
     weight += w;
   }
-  return weight ? Math.round((sum / weight) * 100) / 100 : 0;
+  if (!weight) return 0;
+  const score = sum / weight;
+  return Math.round(score * 100) / 100;
 }
 
 // Positive bits come from the user's own rating, else from people they trust, else

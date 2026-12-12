@@ -4,7 +4,8 @@
 //   2. local rules (links, shouting, spam repeats) -> suspicious, no API call;
 //   3. the per-day moderation budget -> OpenAI moderation, else a heuristic only.
 // Violations the gate finds are written to the registry as enforced.
-import { DurableObject } from "cloudflare:workers";
+// On Cloudflare this is the platform base class; on Node (src/run.js) it is a plain stand-in.
+const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
 
 const LINKY = /(https?:\/\/|www\.)|\b(bit\.ly|t\.me|wa\.me)\b/i;

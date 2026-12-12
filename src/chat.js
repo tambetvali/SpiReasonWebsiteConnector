@@ -2,7 +2,9 @@
 // Writes are batched (one alarm flush or one write per four seconds) to stay inside the
 // free tier's 100,000 SQLite row writes a day: at 100k messages a day that is one write
 // per message per handler, not three.
-import { DurableObject } from "cloudflare:workers";
+// The DurableObject base class exists only on Cloudflare. Node hosting (src/run.js) provides
+// its own classes, so this import must never be a hard requirement for the web layer.
+const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
 
 const RINGS = [600, 3600, 21600, 86400];
@@ -12,7 +14,7 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
-export class ChatRoom extends DurableObject {
+export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;

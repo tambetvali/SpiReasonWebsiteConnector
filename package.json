@@ -2,9 +2,27 @@
   "name": "laegos-connector",
   "private": true,
   "type": "module",
+  "description": "LaeGOS Connector: MCP view/edit, catalog webpage and live chat for spireason.neocities.org, on Cloudflare Workers or Render.",
+  "main": "src/run.js",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "start": "node src/run.js",
+    "test": "node --test tests/",
+    "scan": "node scripts/scan_links.js",
+    "dataset": "node scripts/build_dataset.js",
+    "train": "python scripts/train_hf.py",
+    "publish": "python scripts/publish_to_github.py tambetvali/SpiReasonWebsiteConnector"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "pg": "^8.13.1",
+    "mongodb": "^6.12.0"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

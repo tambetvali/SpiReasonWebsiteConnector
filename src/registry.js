@@ -1,7 +1,8 @@
 // Registry: one Durable Object holding users, profiles, six-bit status, scores,
 // reports, visibility, bans, link books. SQLite-backed (Workers Free allows only
 // SQLite-backed DOs).
-import { DurableObject } from "cloudflare:workers";
+// On Cloudflare this is the platform base class; on Node (src/run.js) it is a plain stand-in.
+const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { BITS, FLAGS, ENFORCED, deriveBits, hasBit, hexagram, compareUsers } from "./bits.js";
 
 const BOT = "laegna-spireason-bot";

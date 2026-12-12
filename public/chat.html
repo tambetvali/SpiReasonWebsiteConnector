@@ -149,7 +149,7 @@
   <button type="submit">Send</button>
 </form>
 <div class="signin" id="signin">
-  <p class="hint">Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you.</p>
+  <p class="hint">Sign in to speak, right here — no form, no popup. Your e-mail is the identity: the same address through any provider is you.</p>
   <div class="row" id="signinButtons"></div>
 </div>
 
@@ -201,23 +201,44 @@ async function identify() {
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
 // but disabled, so it is clear what will work once the secrets are set.
-// Sign in without leaving the chat: the provider opens in a small popup, and when it has set the
-// cookie this page reloads its own identity. A popup that never opens falls back to this tab.
-let signinWindow = null;
+// In place: the provider's round trip runs in a hidden frame inside this page. The cookie is set on
+// this origin, the chat notices it and reconnects itself — same room, no popup, no second view.
+// A provider that refuses to be framed is the one case that uses the whole tab, and it comes back
+// to this same room.
 let signinPoll = null;
+const SIGNIN_KEY = "laegos.signinAt";
 
 function startSignIn(key) {
   const back = `/chat?room=${encodeURIComponent(currentRoom())}`;
   const url = `/auth/${key}?back=${encodeURIComponent(back)}`;
-  try { signinWindow = window.open(url, "laegos-signin", "width=520,height=680"); } catch { signinWindow = null; }
-  if (!signinWindow) { location.href = url; return; }
+  const bar = $("#signinButtons");
+  if (bar) bar.innerHTML = `<span class="hint">Signing in with ${key.replace(/^./, (c) => c.toUpperCase())}…</span>`;
+  try { localStorage.setItem(SIGNIN_KEY, String(Date.now())); } catch {}
+  let frame = $("#signinFrame");
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.id = "signinFrame";
+    frame.title = "Sign in";
+    frame.style.cssText = "position:fixed;right:8px;bottom:8px;width:340px;height:420px;border:1px solid var(--line);" +
+      "border-radius:10px;background:var(--paper);z-index:50;display:none";
+    document.body.appendChild(frame);
+  }
+  frame.src = url;
+  frame.style.display = "block";
   clearInterval(signinPoll);
   signinPoll = setInterval(async () => {
     try {
-      const me = await (await fetch("/api/whoami")).json();
-      if (me && me.id) { clearInterval(signinPoll); try { signinWindow.close(); } catch {} await identify(); connect(); }
+      const me = await (await fetch("/api/whoami", { cache: "no-store" })).json();
+      if (me && me.id) {
+        clearInterval(signinPoll);
+        frame.style.display = "none";
+        frame.src = "about:blank";
+        try { localStorage.removeItem(SIGNIN_KEY); } catch {}
+        await identify();
+        connect();
+      }
     } catch { /* keep waiting */ }
-  }, 1500);
+  }, 1200);
 }
 
 // This browser's own anonymous name, kept so a returning visitor is the same person and a
@@ -437,6 +458,11 @@ function currentRoom() {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-signin]");
   if (b) { e.preventDefault(); startSignIn(b.dataset.signin); }
+});
+
+// Returned from a provider that had to leave the frame: the session is there, take it.
+window.addEventListener("focus", async () => {
+  if (!identity.user) { await identify(); if (identity.user) connect(); }
 });
 
 $("#yes").onclick = () => setConsent(true);

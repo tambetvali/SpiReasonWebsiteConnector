@@ -94,10 +94,15 @@ export async function finishAuth(request, env, key) {
   const who = await identify(key, token).catch(() => ({}));
   const id = who.email || `${key}-${b64url(new TextEncoder().encode(String(token.access_token || token.id_token || "").slice(0, 24)))}`;
   const session = btoa(JSON.stringify({ id, provider: key, email: who.email || "", name: who.name || "", at: Date.now() })).replace(/=+$/, "");
+  // The cookie is set on the response that lands back on our own origin, and it lasts a month:
+  // a session made in the chat is the session the site reads, and the other way round.
+  const sessionCookie = `laegos=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
   return new Response(null, {
     status: 302,
     headers: {
       location: "/?signed_in=" + encodeURIComponent(key),
+      // Two names for one session: the page and the chat each read their own.
+      "set-cookie": cookie,
       "set-cookie": `laegos_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
     },
   });

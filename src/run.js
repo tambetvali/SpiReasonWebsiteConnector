@@ -6,6 +6,7 @@
 //   DATABASE_URL   postgres://…        (Render Postgres, Neon, Supabase)
 //   MONGODB_URI    mongodb+srv://…     (MongoDB Atlas) — the store that survives restarts; wins over
 //   MONGODB_DB     laegos              the database name inside Atlas
+//   MONGODB_CERT   -----BEGIN CERT…    optional: the cluster's CA certificate (PEM or base64)
 //   DATABASE_URL   postgres://…        used when MONGODB_URI is absent
 //   STORE_DIR      ./data              (no database configured: JSON files on disk)
 import { createServer } from "node:http";

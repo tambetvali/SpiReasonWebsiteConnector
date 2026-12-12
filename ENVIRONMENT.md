@@ -51,8 +51,30 @@ registered pages and their summaries, profiles and link books all live there. Pu
 that runs `src/run.js` (Render, a VPS, Vercel) as `MONGODB_URI`; on Cloudflare the equivalent is the
 Durable Object SQLite, which needs nothing.
 
+**A third, optional value — `MONGODB_CERT`:**
+
+| Name | Value |
+| --- | --- |
+| `MONGODB_CERT` | the cluster's CA certificate, as PEM text or base64 of it |
+
+Most free **M0** clusters need nothing: their connection string ends in `mongodb.net/?retryWrites=true&w=majority`
+and the certificate chain is the public one, so Node verifies it with the system roots and you are done.
+You only need this for a cluster that hands out its own certificate — a private or dedicated cluster, or
+a connection string that fails with `MongoServerError: unable to verify the first certificate` or
+`SSL routines: certificate verify failed`. Then paste the certificate from Atlas (*Database → Connect →
+Drivers → TLS/SSL certificate*, download the `.pem`) into `MONGODB_CERT` as text, or as its base64 if the
+value must be one line. It is added beside the system roots, not instead of them, and
+`tlsAllowInvalidCertificates` stays off — the certificate is trusted, not the check skipped.
+
+**About the 24 months:** a CA certificate is not a login and does not expire your data. The cluster's own
+certificate rotates long before it lapses, and the public roots Atlas issues from are renewed by the
+library; the 24-month date on the file you downloaded only says when that copy should be fetched again.
+If it ever does lapse, replace the value — the store is untouched, because nothing is encrypted with it.
+What *does* expire on a free tier is nothing at all: M0 has no expiry date.
+
 **Check:** start the server and read its first log line — `[store] mongodb atlas: laegos`. With no
-`MONGODB_URI` it says `[store] json files in ./data` instead.
+`MONGODB_URI` it says `[store] json files in ./data` instead. A bad or unrelated certificate shows up
+right there as a connect error, before the site starts answering.
 
 ---
 

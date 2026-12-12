@@ -185,6 +185,16 @@ export default {
             await reg(env, "/hide-flags", { id: session.id, kinds: [] });
             return json(await reg(env, "/user", { id: session.id }));
           }
+          // The passport answers who this is; the user record is created or adopted on first visit,
+          // so the same e-mail through any provider is the same person with the same bits.
+          case "/api/whoami": {
+            if (!session) return json({ id: null, anonymous: true, providers: providerList(env) });
+            const saved = await reg(env, "/upsert", {
+              id: session.id, email: session.email || "", display: session.name || "",
+              provider: session.provider, providerId: session.id,
+            });
+            return json({ ...saved, providers: providerList(env) });
+          }
           case "/api/profile": {
             if (!session) return json({ error: "sign in first" }, 401);
             return json(await reg(env, "/upsert", { ...body, id: session.id }));

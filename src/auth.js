@@ -74,10 +74,11 @@ export async function finishAuth(request, env, key) {
   });
   if (!res.ok) return new Response(`token exchange failed (${res.status})`, { status: 502 });
   const token = await res.json();
-  // The identity itself is resolved by the provider's userinfo call in production;
-  // here the session id is derived from the provider key + token prefix.
-  const id = `${key}-${b64url(new TextEncoder().encode(String(token.access_token || token.id_token || "").slice(0, 24)))}`;
-  const session = btoa(JSON.stringify({ id, provider: key, at: Date.now() })).replace(/=+$/, "");
+  // Who this is: the provider's own userinfo answer. The e-mail, when there is one, is the
+  // identity — two providers with the same address are the same person, with the same bits.
+  const who = await identify(key, token).catch(() => ({}));
+  const id = who.email || `${key}-${b64url(new TextEncoder().encode(String(token.access_token || token.id_token || "").slice(0, 24)))}`;
+  const session = btoa(JSON.stringify({ id, provider: key, email: who.email || "", name: who.name || "", at: Date.now() })).replace(/=+$/, "");
   return new Response(null, {
     status: 302,
     headers: {
@@ -85,6 +86,37 @@ export async function finishAuth(request, env, key) {
       "set-cookie": `laegos_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
     },
   });
+}
+
+// The userinfo call, per provider: an e-mail and a display name where the provider gives them.
+async function identify(key, token) {
+  const bearer = { headers: { authorization: `Bearer ${token.access_token}`, accept: "application/json" } };
+  if (key === "github") {
+    const user = await (await fetch("https://api.github.com/user", { ...bearer, headers: { ...bearer.headers, "user-agent": "laegos-connector" } })).json();
+    let email = user.email;
+    if (!email) {
+      const list = await (await fetch("https://api.github.com/user/emails", { ...bearer, headers: { ...bearer.headers, "user-agent": "laegos-connector" } })).json();
+      email = Array.isArray(list) ? (list.find((e) => e.primary && e.verified) || list.find((e) => e.verified) || {}).email : "";
+    }
+    return { email: (email || "").toLowerCase(), name: user.name || user.login || "" };
+  }
+  if (token.id_token) {
+    const claims = JSON.parse(atob(String(token.id_token).split(".")[1] || "e30="));
+    return { email: String(claims.email || "").toLowerCase(), name: claims.name || claims.preferred_username || "" };
+  }
+  const map = {
+    google: "https://openidconnect.googleapis.com/v1/userinfo",
+    microsoft: "https://graph.microsoft.com/oidc/userinfo",
+    facebook: "https://graph.facebook.com/me?fields=id,name,email",
+    instagram: "https://graph.instagram.com/me?fields=id,username",
+    x: "https://api.twitter.com/2/users/me?user.fields=name,username",
+  };
+  if (!map[key]) return {};
+  const who = await (await fetch(map[key], bearer)).json();
+  return {
+    email: String(who.email || "").toLowerCase(),
+    name: who.name || who.username || (who.data && who.data.name) || "",
+  };
 }
 
 export function sessionOf(request) {

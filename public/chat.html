@@ -53,6 +53,15 @@
   .consent { flex: 0 0 auto; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--soft); font-size: 13px; display: none; }
   .consent.on { display: block; }
   .hint { color: var(--muted); font-size: 12px; }
+  /* Signed off: the sign-in buttons take the composer's place, one tap to talk. */
+  .signin { flex: 0 0 auto; display: none; flex-direction: column; gap: 6px; padding: 8px 12px;
+            border-top: 1px solid var(--line); background: linear-gradient(180deg, transparent, var(--soft)); }
+  .signin.on { display: flex; }
+  .signin .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .signin button { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--paper); }
+  .signin button:disabled { opacity: .4; cursor: not-allowed; }
+  .signin .hint { margin: 0; }
+  #say { flex: 0 0 auto; }
   @media (max-height: 420px) {
     header { padding: 4px 8px; }
     .rings, .controls .hint { display: none; }
@@ -101,6 +110,10 @@
   <input type="text" id="body" placeholder="Say something…" maxlength="4000" autocomplete="off" />
   <button type="submit">Send</button>
 </form>
+<div class="signin" id="signin">
+  <p class="hint">Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you.</p>
+  <div class="row" id="signinButtons"></div>
+</div>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -130,16 +143,32 @@ function setConsent(show) {
 
 async function identify() {
   try {
-    const me = await (await fetch("/api/me")).json();
+    const me = await (await fetch("/api/whoami")).json();
+    if (me && me.providers) renderSignIn(me.providers);
     if (me && me.id) {
       identity = { user: me.id, display: me.display || "Signed in", anonymous: false, presenceVisible: me.presenceVisible, bits: me.bits };
       $("#whoami").textContent = identity.display;
+      $("#signin").classList.remove("on");
+      $("#say").style.display = "";
       return;
     }
   } catch { /* stay anonymous */ }
+  $("#signin").classList.add("on");
   identity = { user: null, display: "Anonymous", anonymous: true, presenceVisible: consentState() };
   $("#whoami").textContent = "anonymous";
+  $("#signin").classList.add("on");
+  $("#say").style.display = "none";
   if (identity.presenceVisible === null) $("#consent").classList.add("on");
+}
+
+// One button per provider, in the order the server lists them; a provider with no keys is shown
+// but disabled, so it is clear what will work once the secrets are set.
+function renderSignIn(providers) {
+  const bar = $("#signinButtons");
+  if (!bar) return;
+  bar.innerHTML = providers.map((p) => p.enabled
+    ? `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}">${p.label}</button>`
+    : `<button type="button" disabled title="Not configured yet">${p.label}</button>`).join("");
 }
 
 function query() {

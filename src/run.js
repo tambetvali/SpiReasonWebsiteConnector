@@ -151,6 +151,25 @@ export class NodeRegistry {
     const body = request && request.method === "POST" ? await request.json().catch(() => ({})) : {};
     switch (path) {
       case "/ensure-bot": return this.json({ ok: true });
+      // The stand-in keeps sign-in links in its own file, the way the deployment keeps them in SQL.
+      case "/link/save": {
+        const data = await this.col.read("links", {});
+        const token = String(body.token || "");
+        const email = String(body.email || "").toLowerCase();
+        if (!token || !email) return this.json({ error: "token and email are required" }, 400);
+        const at = Date.now();
+        for (const [k, v] of Object.entries(data)) if (at - Number(v.at || 0) > 3600 * 1000) delete data[k];
+        data[token] = { email, at: Number(body.at) || at };
+        await this.col.write("links", data);
+        return this.json({ ok: true });
+      }
+      case "/link/take": {
+        const data = await this.col.read("links", {});
+        const token = String(body.token || "");
+        const row = data[token] || null;
+        if (row) { delete data[token]; await this.col.write("links", data); }
+        return this.json(row ? { email: row.email, at: row.at } : { email: "" });
+      }
       case "/user": {
         const users = await this.users();
         const user = users[body.id];

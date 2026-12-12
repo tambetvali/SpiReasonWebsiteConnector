@@ -19,8 +19,18 @@ const LINK_TTL = 30 * 60 * 1000;   // a link lives half an hour
 const RESEND_AFTER = 30 * 1000;    // one letter a half-minute is plenty
 const SESSION_SECONDS = 30 * 24 * 3600;
 
-const links = new Map();           // token -> { email, at }
-const lastSent = new Map();        // e-mail -> timestamp
+// A link lives in the Registry, not in a Worker's memory: the deployment restarts and moves between
+// machines, and a link that a letter promised must still work when the letter is opened. The token
+// is random and the row holds only the address and the moment, so a stored link is not a password.
+async function saveLink(env, token, email, at) {
+  await registryFetch(env, "/link/save", { token, email, at });
+}
+async function takeLink(env, token) {
+  const res = await registryFetch(env, "/link/take", { token });
+  const row = await res.json().catch(() => null);
+  return row && row.email ? row : null;
+}
+const lastSent = new Map();        // e-mail -> timestamp, only to spare the mail service a repeat
 // Passwords live in the Registry (a Durable Object, SQLite), never here: this map is the memory of a
 // cold start, and a password must survive one.
 
@@ -268,8 +278,6 @@ async function mailLink(request, env, email, back) {
   // second letter, and nothing that says whether this address is known.
   if (now - (lastSent.get(email) || 0) < RESEND_AFTER) return json({ ok: true, sent: true, told: "check" });
   const t = token();
-  links.set(t, { email, at: now });
-  for (const [k, v] of links) if (now - v.at > LINK_TTL) links.delete(k);
   lastSent.set(email, now);
 
   // One letter, the same letter, whoever the address belongs to. No branch for "new" and none for
@@ -278,11 +286,11 @@ async function mailLink(request, env, email, back) {
   if (env.LOCAL_HOST && isPrivate(origin)) {
     // A stand-in with no public address and no mail service: it cannot sign anyone in, and it does
     // not print a link to itself that would open nothing for the person who asked.
-    links.delete(t);
     lastSent.delete(email);
     return json({ ok: false, sent: false,
       error: "This copy has no mail service and no public address, so it cannot send a sign-in letter. Use the deployed site." }, 503);
   }
+  await saveLink(env, t, email, now);
   const url = `${origin}/auth/link?t=${encodeURIComponent(t)}` +
     (back ? `&back=${encodeURIComponent(safeBack(back))}` : "");
   const { text, html } = linkLetter(url);
@@ -302,15 +310,13 @@ async function mailLink(request, env, email, back) {
 export async function linkLogin(request, env) {
   const url = new URL(request.url);
   const t = url.searchParams.get("t") || "";
-  const entry = links.get(t);
   const back = safeBack(url.searchParams.get("back"));
-  if (!entry || Date.now() - entry.at > LINK_TTL) {
-    links.delete(t);
+  // Taken, not read: one use, whether or not the page that follows is reached.
+  const entry = t ? await takeLink(env, t) : null;
+  if (!entry || Date.now() - Number(entry.at) > LINK_TTL) {
     return redirect(originOf(request, env) + "/password?expired=1&back=" + encodeURIComponent(back), env, request);
   }
-  links.delete(t);   // one use, whether or not the page that follows is reached
-  const email = entry.email;
-  const fresh = !(await userRecord(env, email)).id;
+  const email = String(entry.email).toLowerCase();
   // The account exists now, and the name a person chose survives the next sign-in.
   await registryFetch(env, "/upsert", { id: email, email, display: "", provider: "email", providerId: email });
   const cookie = sessionCookie(makeSession(email));

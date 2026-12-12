@@ -408,6 +408,25 @@ export class Registry extends DurableObject {
           const row = this.sql.exec("SELECT hash FROM passwd WHERE id = ?", String(body.id || "")).toArray()[0];
           return json(row ? { id: body.id, hash: row.hash } : { id: body.id, hash: "" });
         }
+        // A sign-in link, kept where the deployment can find it: taken once, then gone.
+        case "/link/save": {
+          const token = String(body.token || "");
+          const email = String(body.email || "").toLowerCase();
+          if (!token || !email) return json({ error: "token and email are required" }, 400);
+          this.sql.exec("CREATE TABLE IF NOT EXISTS link (token TEXT PRIMARY KEY, email TEXT NOT NULL, at INTEGER NOT NULL)");
+          this.sql.exec("DELETE FROM link WHERE at < ?", Date.now() - 3600 * 1000);
+          this.sql.exec("INSERT OR REPLACE INTO link (token, email, at) VALUES (?, ?, ?)",
+            token, email, Number(body.at) || Date.now());
+          return json({ ok: true });
+        }
+        case "/link/take": {
+          const token = String(body.token || "");
+          if (!token) return json({ email: "" });
+          this.sql.exec("CREATE TABLE IF NOT EXISTS link (token TEXT PRIMARY KEY, email TEXT NOT NULL, at INTEGER NOT NULL)");
+          const row = this.sql.exec("SELECT email, at FROM link WHERE token = ?", token).toArray()[0];
+          if (row) this.sql.exec("DELETE FROM link WHERE token = ?", token);
+          return json(row ? { email: row.email, at: row.at } : { email: "" });
+        }
         case "/password": {
           const id = String(body.id || "");
           if (!id || !body.hash) return json({ error: "id and hash are required" }, 400);

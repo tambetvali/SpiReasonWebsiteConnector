@@ -83,8 +83,23 @@ export async function finishAuth(request, env, key) {
   const state = url.searchParams.get("state");
   const cookie = request.headers.get("cookie") || "";
   const match = cookie.match(/laegos_state=([^;]+)/);
-  const [, cState, verifier] = match ? decodeURIComponent(match[1]).split(":") : [];
-  if (!code || !state || state !== cState) return new Response("state mismatch", { status: 400 });
+  const parts = match ? decodeURIComponent(match[1]).split(":") : [];
+  // key : state(uuid|back) : verifier — the state may hold a colon of its own.
+  const cState = parts.length > 3 ? parts.slice(1, -1).join(":") : parts[1];
+  const verifier = parts.length > 2 ? parts[parts.length - 1] : "";
+  if (url.searchParams.get("error")) {
+    // The provider itself refused (consent declined, app not enabled for sign-in).
+    return new Response(failPage(key, "the provider refused the sign-in",
+      `${url.searchParams.get("error")}: ${url.searchParams.get("error_description") || ""}`),
+      { status: 400, headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (!code || !state || state !== cState) {
+    return new Response(failPage(key, "this sign-in could not be completed",
+      `no code came back, or the browser lost the cookie that started the sign-in (a private window,
+      a different domain, or more than ten minutes between the two steps).
+      <p>The provider sent: ${code ? "a code" : "no code"}; state ${state ? "present" : "missing"}.</p>`),
+      { status: 400, headers: { "content-type": "text/html; charset=utf-8" } });
+  }
   const form = new URLSearchParams({
     client_id: env[`${p.id}_CLIENT_ID`],
     client_secret: env[`${p.id}_CLIENT_SECRET`],
@@ -98,7 +113,17 @@ export async function finishAuth(request, env, key) {
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
     body: form,
   });
-  if (!res.ok) return new Response(`token exchange failed (${res.status})`, { status: 502 });
+  if (!res.ok) {
+    // Say what the provider said, in the page: a callback mismatch and a bad secret look the same
+    // from here, and the answer names which.
+    const detail = await res.text().catch(() => "");
+    return new Response(failPage(key, `the provider refused the token exchange (${res.status})`,
+      `${detail.slice(0, 400) || "no detail given"}
+
+      <p>If this says the redirect_uri does not match, the callback URL on the provider's app page
+      must be exactly <code>${new URL(request.url).origin}/auth/${key}/callback</code>.</p>`),
+      { status: 502, headers: { "content-type": "text/html; charset=utf-8" } });
+  }
   const token = await res.json();
   // Who this is: the provider's own userinfo answer. The e-mail, when there is one, is the
   // identity — two providers with the same address are the same person, with the same bits.
@@ -149,6 +174,15 @@ async function identify(key, token) {
     email: String(who.email || "").toLowerCase(),
     name: who.name || who.username || (who.data && who.data.name) || "",
   };
+}
+
+// One page for every failure on the way back, so a dead end is readable instead of a blank screen.
+function failPage(key, title, detail) {
+  return `<!doctype html><meta charset="utf-8"><title>${key}: sign-in failed</title>
+<body style="font:15px/1.6 ui-serif,Georgia,serif;background:#101a2e;color:#f2e6c8;padding:2rem;margin:0">
+<h1 style="font-size:1.15rem;margin:0 0 .6rem">${title}</h1>
+<pre style="white-space:pre-wrap;background:#16233c;padding:1rem;border-radius:8px;font-size:13px">${detail}</pre>
+<p><a style="color:#e8c76a" href="/chat">try again in the chat</a></p></body>`;
 }
 
 // A path on this site, and nothing else. A chat page keeps its room and its windows.

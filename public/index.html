@@ -44,7 +44,8 @@
   .providers button, .btn { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer;
     border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); }
   .providers button:disabled { opacity: .45; cursor: not-allowed; }
-  main { display: grid; grid-template-columns: 1fr 400px; gap: 20px; padding: 20px; max-width: 1240px; margin: 0 auto; }
+  /* The chat is the reason for the page: it gets the room, and the side column only what is left. */
+  main { display: grid; grid-template-columns: 1fr; gap: 20px; padding: 20px; max-width: 1600px; margin: 0 auto; }
   @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
   section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; position: relative; overflow: hidden; }
   /* Clipped from one ornament sheet (public/img/ui/ornaments.svg), so the UI is drawn, not loaded. */
@@ -84,7 +85,7 @@
   .bit.flag-on { background: var(--soft); color: var(--ink); border-style: dashed; }
   .bit.violation { background: var(--warn); color: #fff; border: 0; }
   /* One height for the chat widget everywhere: tall enough for the log, the composer always inside. */
-  #chatFrame, #roomFrame { width: 100%; height: 620px; min-height: 420px; max-height: 72vh;
+  #chatFrame, #roomFrame { width: 100%; height: 660px; min-height: 460px; max-height: 78vh;
     border: 1px solid var(--line); border-radius: 12px; display: block; background: var(--paper); }
   @media (max-width: 960px) { #chatFrame, #roomFrame { height: 70vh; } }
   .frame-wrap { display: flex; flex-direction: column; min-height: 0; }
@@ -109,7 +110,8 @@
     box-shadow: 0 1px 0 var(--paper); margin-bottom: -1px; }
   .panel { display: none; }
   .panel[data-active="true"] { display: block; }
-  .panes { display: grid; grid-template-columns: 1fr 400px; gap: 20px; }
+  /* Chat first and wide; "who is here" is the narrow column beside it, and goes under it on a small screen. */
+  .panes { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
   @media (max-width: 960px) { .panes { grid-template-columns: 1fr; } }
   .link { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start;
           padding: 10px 0; border-top: 1px solid var(--line); }
@@ -196,17 +198,18 @@
   <!-- Home: the two things a newcomer wants, kept separate: who is here, and the chat. -->
   <section class="panel" data-panel="home" data-active="true">
     <div class="panes">
-      <div>
-        <h2>Who is here</h2>
-        <p class="hint">Now, in the last 10 minutes, hour, 6 hours and 24 hours. Anonymous visitors are asked once and the answer is remembered for a day.</p>
-        <div id="onlineHome" class="hint">Loading…</div>
-      </div>
       <div class="frame-wrap">
         <h2>Chat</h2>
         <iframe id="chatFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
         <div class="row" style="margin-top:8px">
           <a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab or window &#8599;</a>
         </div>
+      </div>
+      <div>
+        <h2>Who is here</h2>
+        <p class="hint">Now, in the last 10 minutes, hour, 6 hours and 24 hours. Anonymous visitors are asked once and the answer is remembered for a day.</p>
+        <div id="onlineHome" class="hint">Loading…</div>
+      </div>
       </div>
     </div>
   </section>

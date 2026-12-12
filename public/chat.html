@@ -99,6 +99,9 @@
   .signin form input { flex: 1 1 130px; min-width: 0; }
   .signin form button { flex: 0 0 auto; }
   .signin .hint { margin: 0; }
+  /* A wrong address says so in red, where the way in would be. */
+  .signin .hint.bad { color: #e8837b; }
+  .signin .hint a { color: var(--accent); text-decoration: underline; cursor: pointer; }
   /* A provider is a button you can see: raised, bordered, with a glowing dot and a pointer. */
   .signin a.provider { display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
     padding: 8px 16px; border-radius: 999px; border: 1px solid var(--accent);
@@ -111,6 +114,11 @@
   .signin a.provider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .signin a.provider .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   #say { flex: 0 0 auto; align-items: center; gap: 6px; flex-wrap: wrap; }
+  /* Signed in only: a composer nobody can use is not shown at all. */
+  #say { display: none; }
+  #say.on { display: flex; }
+  #say button[type=submit] { flex: 0 0 auto; }
+  #say button[type=submit][disabled] { opacity: .45; cursor: default; }
   #say #body { flex: 1 1 140px; min-width: 0; }
   #say .avatar { width: 26px; height: 26px; padding: 0; border-radius: 50%; flex: 0 0 auto;
                  display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
@@ -184,7 +192,7 @@
 </div>
 
 <form class="meRow" id="meRow">
-  <input type="text" id="myName" maxlength="32" placeholder="your name, as others see it" autocomplete="nickname" />
+  <input type="text" id="myNameInput" maxlength="32" placeholder="your name, as others see it" autocomplete="nickname" />
   <label class="pick" for="myIcon" title="A small picture, at most 24 KB">&#128247;</label>
   <input type="file" id="myIcon" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
   <button type="submit" id="meSave">Save</button>
@@ -192,7 +200,7 @@
 </form>
 <form id="say">
   <button type="button" id="myAvatar" class="avatar" title="Your picture">&#9786;</button>
-  <span id="myName" class="myname" title="Your name">anonymous</span>
+  <span id="myNameText" class="myname" title="Your name">anonymous</span>
   <input type="text" id="body" placeholder="Say something…" maxlength="4000" autocomplete="off" />
   <button type="submit" id="sendBtn">Send</button>
   <a id="profileLink" class="door" href="/#profile" title="Your profile" target="_blank" rel="noopener">&#9881;</a>
@@ -204,7 +212,7 @@
     <input type="password" id="passBox" placeholder="password" autocomplete="current-password" />
     <button type="submit" id="signinGo">Sign in</button>
   </form>
-  <p class="hint" id="signinNote"><a id="sendTemp">Send temporary password to new user.</a></p>
+  <p class="hint" id="signinNote"></p>
 </div>
 
 <script>
@@ -246,8 +254,12 @@ function setConsent(show) {
 
 // The composer shows who you are: your picture, your name, and the way to your profile and books.
 function paintMe() {
-  $("#myName").textContent = identity.user ? identity.display : "anonymous";
-  $("#myName").title = identity.user ? "Your name — press to change" : "Sign in to choose a name";
+  // Two elements, two jobs: the composer shows the name, the row above edits it.
+  const shown = $("#myNameText");
+  if (shown) {
+    shown.textContent = identity.user ? identity.display : "anonymous";
+    shown.title = identity.user ? "Your name — press to change it above" : "Sign in to choose a name";
+  }
   $("#myAvatar").innerHTML = "";
   if (identity.user) {
     const img = new Image();
@@ -262,7 +274,14 @@ function paintMe() {
   }
   // Pressing the picture or the name puts the cursor where they are edited: same row, no second box.
   $("#myAvatar").onclick = () => { if (identity.user) $("#myIcon").click(); };
-  $("#myName").onclick = () => { if (identity.user) { $("#myName").value = identity.display; $("#myName").focus(); } };
+  const nameText = $("#myNameText");
+  if (nameText) nameText.onclick = () => {
+    if (!identity.user) return;
+    const input = $("#myNameInput");
+    input.value = identity.display;
+    input.focus();
+    input.select();
+  };
 }
 
 async function identify() {
@@ -280,8 +299,9 @@ async function identify() {
       $("#signin").classList.remove("on");
       $("#signin").style.display = "none";
       $("#say").style.display = "flex";
+      $("#say").classList.add("on");
       $("#meRow").classList.add("on");
-      $("#myName").value = identity.display === "signed in" ? "" : identity.display;
+      $("#myNameInput").value = identity.display === "signed in" ? "" : identity.display;
       paintMe();
       return;
     }
@@ -290,7 +310,9 @@ async function identify() {
   $("#whoami").textContent = identity.display;
   $("#signin").style.display = "";
   $("#signin").classList.add("on");
+  // Signed off: the message box is gone, so the page does not pretend you can type into it.
   $("#say").style.display = "none";
+  $("#say").classList.remove("on");
   $("#meRow").classList.remove("on");
   if (identity.presenceVisible === null) $("#consent").classList.add("on");
 }
@@ -415,6 +437,7 @@ async function sendMessage(e) {
   if (!text) return;
   if (!identity.user) { $("#signin").classList.add("on"); return; }
   box.value = "";
+  paintSend();
   try {
     const res = await fetch("/api/chat/post", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -422,9 +445,10 @@ async function sendMessage(e) {
     });
     const data = await res.json();
     if (data && data.id) addMessage({ ...data, display: identity.display }, false);
-    else box.value = text;   // refused: the words are not lost
+    else { box.value = text; paintSend(); }   // refused: the words are not lost
   } catch {
     box.value = text;
+    paintSend();
   }
 }
 
@@ -461,6 +485,14 @@ $("#say").addEventListener("submit", sendMessage);
 $("#body").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); }
 });
+// Nothing to send: the button says so by being greyed out, and lights the moment there is.
+function paintSend() {
+  const box = $("#body");
+  const btn = $("#sendBtn");
+  if (box && btn) btn.disabled = !box.value.trim();
+}
+$("#body").addEventListener("input", paintSend);
+paintSend();
 
 // Sign-in: an address, a password, and one line under them. A password signs you in; no password
 // (or a wrong one) sends a link, and the answer never says whether the address is registered.
@@ -488,11 +520,12 @@ async function signInNow(e) {
     signInTried = true;
     if (data.sent) {
       // One answer, whatever the password was and whoever the address belongs to.
+      note.className = "hint";
       note.textContent = "Open the letter we sent to " + email + " — the link signs you in.";
       $("#passBox").value = "";
       return;
     }
-    if (!res.ok && data.error) { note.textContent = data.error; return; }
+    if (!res.ok && data.error) { note.className = "hint bad"; note.textContent = data.error; return; }
     if (res.ok && data.ok) {
       // Signed in: the row goes away at once, and the name arrives a moment later. Nothing hangs.
       note.textContent = "Signed in.";
@@ -502,27 +535,57 @@ async function signInNow(e) {
       return;
     }
     // The server's own words, which are written for a person: "Use at least 8 characters."
+    signInTried = false;
+    paintSignInLine();
     note.textContent = data.error || (res.status >= 500
       ? "The server had a problem and could not answer. Try again in a moment."
-      : "That did not work. Check the address and the password, or ask for a link.");
+      : "That did not work. Check the address and the password, or use the sign-in link.");
   } catch {
     note.textContent = "The server sent something this page could not read. Try again in a moment.";
   }
 }
 
-// The line under the boxes: the same letter, for someone who has no password yet.
-$("#sendTemp").onclick = () => {
-  $("#passBox").value = "";
-  signInTried = false;
-  signInNow(null);
-};
+// The line under the boxes. It says one thing at a time:
+//   address not valid yet  -> "Enter your e-mail in a correct format." in red, and nothing to click
+//   address valid, no letter asked -> "Send the sign-in letter by e-mail." as a real link
+//   letter asked           -> the plain sentence saying to open it
+// No word about registering, and no word about a forgotten password: there is one way in.
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function paintSignInLine() {
+  const note = $("#signinNote");
+  if (!note) return;
+  const address = $("#emailAddr").value.trim();
+  if (!address) { note.className = "hint"; note.textContent = ""; return; }
+  if (!EMAIL_OK.test(address)) {
+    note.className = "hint bad";
+    note.textContent = "Enter your e-mail in a correct format.";
+    return;
+  }
+  if (signInTried) return;   // a letter was already asked for: its sentence stays
+  note.className = "hint";
+  note.innerHTML = "";
+  const link = document.createElement("a");
+  link.href = "#";
+  link.id = "sendTemp";
+  link.textContent = "Send the sign-in letter by e-mail.";
+  link.onclick = (e) => { e.preventDefault(); $("#passBox").value = ""; signInNow(null); };
+  note.appendChild(link);
+}
+
+const emailBox = $("#emailAddr");
+if (emailBox) {
+  emailBox.addEventListener("input", () => { signInTried = false; paintSignInLine(); });
+  emailBox.addEventListener("change", paintSignInLine);
+}
+paintSignInLine();
 
 // Your own name and picture, saved in two calls and nothing else.
 $("#meRow").addEventListener("submit", async (e) => {
   e.preventDefault();
   const note = $("#meNote");
   if (!identity.user) return;
-  const name = $("#myName").value.trim();
+  const name = $("#myNameInput").value.trim();
   const file = $("#myIcon").files[0];
   if (file && file.size > 24 * 1024) { note.textContent = "That picture is larger than 24 KB."; return; }
   note.textContent = "Saving…";

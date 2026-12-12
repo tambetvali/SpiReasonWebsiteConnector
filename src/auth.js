@@ -17,8 +17,14 @@ export function providerList(env) {
   return Object.entries(PROVIDERS).map(([key, p]) => {
     const id = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
     const secret = env[`${p.id}_CLIENT_SECRET`] || env[`${key.toUpperCase()}_CLIENT_SECRET`];
+    // A secret on its own is half a key: the button cannot start a sign-in without the id, so the
+    // list says plainly which half is there.
     const ready = Boolean(id) && (Boolean(secret) || Boolean(p.publicClient));
-    return { key, label: p.label, enabled: ready, hasId: Boolean(id), hasSecret: Boolean(secret) };
+    const missing = ready ? [] : [
+      ...(id ? [] : [`${p.id}_CLIENT_ID`]),
+      ...(secret || p.publicClient ? [] : [`${p.id}_CLIENT_SECRET`]),
+    ];
+    return { key, label: p.label, enabled: ready, hasId: Boolean(id), hasSecret: Boolean(secret), missing };
   });
 }
 

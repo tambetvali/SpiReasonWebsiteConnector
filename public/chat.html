@@ -221,7 +221,14 @@ function renderSignIn(providers) {
   const hint = document.querySelector("#signin .hint");
   if (hint) hint.textContent = ready.length
     ? "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you."
-    : "Sign in to speak. No provider is registered on this site yet, so the chat is read-only for visitors; a sign-in appears here as soon as one is added.";
+    : (() => {
+        // Half a key is a common mistake: name the half that is missing, not the whole provider.
+        const partial = providers.filter((p) => p.hasId || p.hasSecret)
+          .map((p) => (p.missing || []).join(" + ")).filter(Boolean);
+        return partial.length
+          ? `Sign in to speak. Almost there — add ${partial.join(", ")} as a Worker variable and reload.`
+          : "Sign in to speak. No provider is registered on this site yet, so the chat is read-only for visitors; a sign-in appears here as soon as one is added.";
+      })();
 }
 
 function query() {

@@ -8,7 +8,7 @@
 // provider back on is one variable: CONNECTORS=github,google. Sign-in is by e-mail code meanwhile.
 // X needs nothing but its keys and they are set, so it stays on. Everything else is off until it is
 // named: CONNECTORS=github,google. "none" switches even X off.
-export const CONNECTORS_ON_BY_DEFAULT = ["twitter"];
+export const CONNECTORS_ON_BY_DEFAULT = [];   // none: sign-in is by e-mail code only, for now
 export const CONNECTORS_ENABLED = (env) => String(env.CONNECTORS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const connectorOn = (env, key) => {
   const list = CONNECTORS_ENABLED(env);

@@ -1,12 +1,13 @@
 # Signing in: why it is an e-mail code now
 
-Short version: **X / Twitter stays on** — it is the one provider whose keys are complete and whose
-page behaves — and every other connector is switched off. Sign-in is an e-mail address and a
+Short version: **every provider connector is switched off, X included.** Sign-in is an e-mail code,
+and it is the only way in until the connectors are studied again. X was left on for one build and it
+still failed on a real machine, so it is off too. Sign-in is an e-mail address and a
 six-digit code. Every connector's code is still in the repository, wired and tested, and one variable
 turns any of them back on when the reason below no longer applies.
 
 ```
-CONNECTORS=github,google      # add providers; X is always on unless CONNECTORS=none
+CONNECTORS=github,google      # names the providers to offer; unset means none at all
 ```
 
 ---

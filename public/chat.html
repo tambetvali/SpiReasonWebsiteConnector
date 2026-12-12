@@ -295,9 +295,9 @@ function renderSignIn(providers) {
   // Only what is registered is offered: a provider with no keys is absent, not grey.
   const ready = providers.filter((p) => p.enabled);
   const alt = $("#signinAlt");
-  if (alt) alt.innerHTML = ready.length
-    ? `or: <span id="signinButtonsInline"></span>`
-    : "";
+  if (alt) alt.innerHTML = "";
+  // Nothing to offer: hide the row entirely rather than leaving a gap.
+  bar.style.display = ready.length ? "flex" : "none";
   bar.innerHTML = ready.map((p) =>
     `<a class="provider" role="button" data-signin="${p.key}" href="${signInUrl(p.key)}"
         ${FRAMED ? `target="${SIGNIN_WINDOW}" rel="noopener"` : ""} title="Sign in with ${p.label}">

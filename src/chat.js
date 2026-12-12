@@ -26,6 +26,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       PRIMARY KEY (user_id, room))`);
     // Names are shown in the online list, so presence keeps the display name too.
     try { this.sql.exec("ALTER TABLE presence ADD COLUMN display TEXT"); } catch { /* already there */ }
+    // A 32×32 picture at most, stored as bytes beside the name. A link would be a tracker.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS icon (user_id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, updated_at INTEGER)`);
     // Anonymous visitors get a number that stays with them: Anonymous 1, Anonymous 2, ...
     this.sql.exec(`CREATE TABLE IF NOT EXISTS anon_number (
       user_id TEXT PRIMARY KEY, num INTEGER UNIQUE, created_at INTEGER)`);
@@ -109,6 +111,21 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     if (this.queue.length) this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
+  // Is this visitor a person? Evidence, not hope: a session (signed in), a name they chose, a small
+  // picture they uploaded, and having actually written something. A visitor with none of that is a
+  // guess — usually a tab left open — and is not shown by name.
+  humanScore(userId, anonymous) {
+    if (!anonymous && userId) return 1;                    // signed in: a person, as far as we can tell
+    let score = 0;
+    const named = this.sql.exec("SELECT display FROM presence WHERE user_id = ? AND display IS NOT NULL LIMIT 1", userId).toArray()[0];
+    if (named && named.display && !/^Anonymous \d+$/.test(named.display)) score += 0.45;
+    const pic = this.sql.exec("SELECT 1 FROM icon WHERE user_id = ? LIMIT 1", userId).toArray()[0];
+    if (pic) score += 0.35;
+    const said = this.sql.exec("SELECT 1 FROM messages WHERE author = ? LIMIT 1", userId).toArray()[0];
+    if (said) score += 0.35;
+    return Math.min(0.95, score);
+  }
+
   presence(room, viewer, blocked = []) {
     const now = Date.now();
     const rows = this.sql.exec("SELECT user_id, last_seen, anonymous FROM presence WHERE room = ?", room).toArray();
@@ -124,13 +141,30 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       if (age > this.rings[this.rings.length - 1]) continue;
       const idx = this.rings.findIndex((ring) => age <= ring);
       if (idx >= 0) buckets[idx] += 1;
-      online.push({ user: r.anonymous ? null : r.user_id, name: r.display || this.nameOf(r.user_id, room), age: Math.round(age) });
+      const human = r.anonymous ? this.humanScore(r.user_id, true) : 1;
+      online.push({
+        user: r.anonymous ? null : r.user_id,
+        name: r.display || this.nameOf(r.user_id, room),
+        age: Math.round(age),
+        anonymous: Boolean(r.anonymous),
+        human: Math.round(human * 100) / 100,
+        bot: /bot|spireason|laegna/i.test(String(r.display || "")) ? 1 : 0,
+      });
     }
+    // Registered first, then the ones we are sure are people, then the guesses — newest doubt last.
+    online.sort((a, b) =>
+      (a.anonymous ? 1 : 0) - (b.anonymous ? 1 : 0) ||
+      b.human - a.human ||
+      a.age - b.age);
+    const sure = online.filter((o) => o.human >= 0.6).length;
+    const bots = online.filter((o) => o.bot).length;
     return {
       now: buckets[0],
       rings: this.rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })),
-      online: online.sort((a, b) => a.age - b.age),
-      anonymousCount: online.filter((o) => !o.user).length,
+      online,
+      // Three numbers, so a visitor can tell a busy room from a room full of idle tabs.
+      counts: { humans: sure, guesses: online.length - sure - bots, bots, total: online.length },
+      anonymousCount: online.filter((o) => o.anonymous).length,
     };
   }
 
@@ -270,6 +304,33 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       case "/presence": {
         const blocked = body.viewer ? await this.bannedOf(body.viewer) : [];
         return json(this.presence(body.room || "lobby", body.viewer, blocked));
+      }
+      // The picture for a visitor: bytes out, so the browser shows a data URL and no third party sees it.
+      case "/icon": {
+        const row = this.sql.exec("SELECT mime, bytes FROM icon WHERE user_id = ?", String(body.id || "")).toArray()[0];
+        if (!row) return new Response("", { status: 404 });
+        return new Response(row.bytes, { headers: { "content-type": row.mime || "image/png", "cache-control": "private, max-age=300" } });
+      }
+      case "/icon/save": {
+        const id = String(body.id || "");
+        const bytes = body.bytes || "";
+        // 24 KB is a 64×64 PNG three times over: enough for a face, too little for a payload.
+        if (!id || bytes.length > 24 * 1024 * 1.4) return json({ error: "too big" }, 413);
+        const mime = String(body.mime || "image/png");
+        if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) return json({ error: "images only" }, 415);
+        this.sql.exec(`INSERT INTO icon (user_id, mime, bytes, updated_at) VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes, updated_at = excluded.updated_at`,
+          id, mime, bytes, Date.now());
+        return json({ ok: true });
+      }
+      // A name the visitor chose. It replaces "Anonymous N" everywhere they appear.
+      case "/name": {
+        const id = String(body.id || "");
+        const name = String(body.name || "").trim().slice(0, 32);
+        if (!id || !name) return json({ error: "id and name are required" }, 400);
+        this.sql.exec(`UPDATE presence SET display = ? WHERE user_id = ?`, name, id);
+        for (const [k, v] of this.pending) if (v.userId === id) v.display = name;
+        return json({ ok: true, name });
       }
       case "/history": return json(this.history(body.room || "lobby", body));
       case "/rooms": return json(this.rooms());

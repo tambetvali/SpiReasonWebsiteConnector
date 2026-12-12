@@ -35,7 +35,8 @@
   header .controls { flex: 0 0 auto; }
   /* Who is here, named: a thin strip that scrolls sideways instead of taking height. */
   .here { flex: 0 0 auto; display: none; gap: 6px; padding: 3px 10px; border-bottom: 1px solid var(--line);
-          overflow-x: auto; white-space: nowrap; font-size: 12px; color: var(--muted); scrollbar-width: thin; }
+          overflow-x: auto; overflow-y: hidden; white-space: nowrap; font-size: 12px; color: var(--muted);
+          scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
   .here.on { display: flex; }
   .here .one { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; line-height: 18px; }
   .here .one.me { border-color: var(--accent); color: var(--accent); }
@@ -105,6 +106,19 @@
   .signin a.provider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .signin a.provider .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   #say { flex: 0 0 auto; }
+  .counts { display: inline-flex; gap: 8px; font-size: 12px; color: var(--muted); }
+  .counts span { white-space: nowrap; }
+  button.mini { padding: 2px 7px; font-size: 12px; line-height: 1.3; }
+  .one.more { color: var(--muted); }
+  /* Your own name and picture: one small sheet, not a page. */
+  .meSheet { display: none; position: fixed; inset: 0; background: rgba(6,12,24,.72); z-index: 60;
+             align-items: center; justify-content: center; }
+  .meSheet.on { display: flex; }
+  .meSheet form { background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+                  border-radius: 12px; padding: 14px; width: min(360px, 92vw);
+                  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .meSheet input[type=text] { flex: 1; }
+  .meSheet input[type=file] { font-size: 12px; }
   @media (max-height: 420px) {
     header { padding: 4px 8px; }
     .rings, .controls .hint { display: none; }
@@ -141,8 +155,24 @@
     <button id="hideFlags" title="Boring and suspicious messages are hidden by default">Hide flags</button>
   </div>
   <span style="flex:1"></span>
+  <span class="counts" id="counts" title="people, guesses, bots"></span>
   <span class="hint" id="whoami">anonymous</span>
+  <button type="button" id="meEdit" class="mini" title="Your name and picture">&#9998;</button>
 </header>
+
+<div class="meSheet" id="meSheet">
+  <form id="meForm">
+    <label class="hint" for="myName">Your name</label>
+    <input type="text" id="myName" maxlength="32" placeholder="what others see" autocomplete="nickname" />
+    <label class="hint" for="myIcon">A small picture (PNG, JPEG, WEBP or GIF, at most 24 KB)</label>
+    <input type="file" id="myIcon" accept="image/png,image/jpeg,image/webp,image/gif" />
+    <div class="row" style="gap:6px;justify-content:flex-end">
+      <button type="button" id="meCancel">Cancel</button>
+      <button type="submit" id="meSave">Save</button>
+    </div>
+    <p class="hint" id="meNote" style="margin:0"></p>
+  </form>
+</div>
 
 <div id="log"></div>
 
@@ -445,9 +475,18 @@ function renderPresence(p) {
   const people = (p.online || []).map((o) => o.name || (o.user ? o.user : "Anonymous"));
   $("#rings").title = people.length ? people.join(" · ") : "nobody here yet";
   const here = $("#here");
-  here.classList.toggle("on", people.length > 0);
-  here.innerHTML = people.map((name) =>
-    `<span class="one${identity.user && name === identity.display ? " me" : ""}">${escapeHtml(name)}</span>`).join("");
+  const c = p.counts || {};
+  here.classList.toggle("on", (p.online || []).length > 0);
+  // Only the ones we are not in doubt about are named; the rest are counted, not listed.
+  // Names are for the registered only. An anonymous visitor is a number in the counts, not a name.
+  const named = (p.online || []).filter((o) => !o.anonymous);
+  here.innerHTML = named.map((o) =>
+    `<span class="one${identity.user && o.name === identity.display ? " me" : ""}">${escapeHtml(o.name)}</span>`).join("");
+  // Three numbers: people, guesses, bots. A room of idle tabs stops looking like a crowd.
+  $("#counts").innerHTML =
+    `<span title="people we are sure about">&#128100; ${c.humans || 0}</span>` +
+    `<span title="probably people, not sure">&#10067; ${c.guesses || 0}</span>` +
+    `<span title="bots">&#129302; ${c.bots || 0}</span>`;
 }
 
 function requestPresence() {
@@ -581,6 +620,49 @@ if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
 }
 // The provider sent us back to this same room: the session is set, so pick it up now.
 takeSession();
+
+// Your own name and picture, saved in two calls and nothing else.
+$("#meEdit").onclick = () => {
+  $("#myName").value = identity.user ? (identity.display || "") : "";
+  $("#meNote").textContent = identity.user ? "" : "Sign in first: a name belongs to an account.";
+  $("#meSheet").classList.add("on");
+};
+$("#meCancel").onclick = () => $("#meSheet").classList.remove("on");
+$("#meForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const note = $("#meNote");
+  if (!identity.user) { note.textContent = "Sign in first."; return; }
+  const name = $("#myName").value.trim();
+  const file = $("#myIcon").files[0];
+  if (file && file.size > 24 * 1024) { note.textContent = "That picture is larger than 24 KB."; return; }
+  note.textContent = "Saving…";
+  try {
+    if (name) {
+      const res = await fetch("/api/name", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, room: currentRoom() }),
+      });
+      if (!res.ok) { note.textContent = (await res.json()).error || "The name could not be saved."; return; }
+      identity.display = name;
+      $("#whoami").textContent = name;
+    }
+    if (file) {
+      // The picture goes as base64 text: one field, no multipart, no storage bucket.
+      const bytes = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch("/api/icon/save", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bytes, mime: file.type }),
+      });
+      if (!res.ok) { note.textContent = (await res.json()).error || "The picture could not be saved."; return; }
+    }
+    $("#meSheet").classList.remove("on");
+    requestPresence();
+  } catch { note.textContent = "The site could not be reached."; }
+});
 
 $("#emailLogin").addEventListener("submit", askForCode);
 $("#passwordForm").addEventListener("submit", (e) => (emailForCode ? savePassword(e) : passwordSignIn(e)));

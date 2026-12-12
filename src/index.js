@@ -315,6 +315,18 @@ export default {
           case "/api/messages": return json(await chatApi(env, "/history", body));
           // Posting without a socket: a serverless function cannot hold one, so the page
           // sends here and the next read picks the message up.
+          // A visitor's own name and small picture. Both are trivial: one field, one file.
+          case "/api/name": {
+            if (!me) return json({ error: "sign in first" }, 401);
+            const name = String(body.name || "").trim().slice(0, 32);
+            if (!name) return json({ error: "a name is needed" }, 400);
+            return json(await chatApi(env, "/name", { id: me, room: body.room || "lobby", name }));
+          }
+          case "/api/icon/save": {
+            if (!me) return json({ error: "sign in first" }, 401);
+            return json(await chatApi(env, "/icon/save", { id: me, bytes: body.bytes, mime: body.mime }));
+          }
+          case "/api/icon": return new Response(await chatApi(env, "/icon", { id: body.id || me }), { headers: { "cache-control": "private, max-age=300" } });
           case "/api/post": {
             if (!session) return json({ error: "sign in first" }, 401);
             const kick = await reg(env, "/kick", { id: session.id });

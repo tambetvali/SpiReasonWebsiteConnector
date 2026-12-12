@@ -81,6 +81,11 @@ async function reg(env, path, body) {
     json: async () => body || {} });
   return res.json();
 }
+// The raw answer, for a route that returns bytes (a picture) rather than JSON.
+async function chatApiRaw(env, path, body) {
+  return chat(env).fetch({ method: "POST", url: `https://chat${path}`, json: async () => body || {} });
+}
+
 async function chatApi(env, path, body) {
   // A route name, as with the registry: both hosts answer it without parsing a URL.
   const res = await chat(env).fetch({ method: "POST", url: `https://chat${path}`,
@@ -227,7 +232,12 @@ export default {
               id: session.id, email: session.email || "", display: session.name || "",
               provider: session.provider, providerId: session.id,
             });
-            return json({ ...saved, providers: providerList(env) });
+            // The name the chat shows lives with the presence: the one they chose wins over the
+            // one an e-mail address implies.
+            const presence = await chatApi(env, "/presence", { room: "lobby", viewer: session.id });
+            const mine = (presence.online || []).find((o) => o.user === session.id);
+            const name = (mine && !/^Anonymous \d+$/.test(mine.name) ? mine.name : "") || saved.display || session.name || "";
+            return json({ ...saved, display: name, providers: providerList(env) });
           }
           case "/api/profile": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -328,7 +338,11 @@ export default {
             if (!me) return json({ error: "sign in first" }, 401);
             return json(await chatApi(env, "/icon/save", { id: me, bytes: body.bytes, mime: body.mime }));
           }
-          case "/api/icon": return new Response(await chatApi(env, "/icon", { id: body.id || me }), { headers: { "cache-control": "private, max-age=300" } });
+          case "/api/icon": {
+            const id = new URL(request.url).searchParams.get("id") || body.id || me;
+            const res = await chatApiRaw(env, "/icon", { id });
+            return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") || "image/png", "cache-control": "private, max-age=300" } });
+          }
           case "/api/post": {
             if (!session) return json({ error: "sign in first" }, 401);
             const kick = await reg(env, "/kick", { id: session.id });

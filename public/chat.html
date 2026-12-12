@@ -462,15 +462,26 @@ async function signInNow(e) {
   const password = $("#passBox").value;
   if (!email) { note.textContent = "An e-mail address is needed."; return; }
   note.textContent = password ? "Signing in…" : "Sending a link to your e-mail…";
+  let res;
   try {
-    const res = await fetch("/api/signin", {
+    res = await fetch("/api/signin", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ email, password, again: !password && signInTried,
         back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
     });
+  } catch {
+    // Only ever a real network failure reaches here: the page and its server are the same site.
+    note.textContent = "Your connection dropped before the answer came. Check the internet and try again.";
+    return;
+  }
+  try {
     const data = await res.json();
     signInTried = true;
-    if (data.sent) { note.textContent = "Check your e-mail: open the link to sign in."; $("#passBox").value = ""; return; }
+    if (data.sent) {
+      note.textContent = data.error || "Check your e-mail: open the link to sign in.";
+      $("#passBox").value = "";
+      return;
+    }
     if (data.devLink) {
       // No letter could leave, so the link is right here. Still one click, still the same link.
       note.innerHTML = "";
@@ -482,8 +493,13 @@ async function signInNow(e) {
       return;
     }
     if (res.ok && data.ok) { await identify(); connect(); return; }
-    note.textContent = data.error || "That did not work.";
-  } catch { note.textContent = "The site could not be reached."; }
+    // The server's own words, which are written for a person: "Use at least 8 characters."
+    note.textContent = data.error || (res.status >= 500
+      ? "The server had a problem and could not answer. Try again in a moment."
+      : "That did not work. Check the address and the password, or ask for a link.");
+  } catch {
+    note.textContent = "The server sent something this page could not read. Try again in a moment.";
+  }
 }
 
 // The line under the boxes: the same letter, for someone who has no password yet.
@@ -530,7 +546,7 @@ $("#meRow").addEventListener("submit", async (e) => {
     }
     note.textContent = "Saved.";
     requestPresence();
-  } catch { note.textContent = "The site could not be reached."; }
+  } catch { note.textContent = "Your connection dropped before the answer came. Try again."; }
 });
 
 $("#signinForm").addEventListener("submit", signInNow);

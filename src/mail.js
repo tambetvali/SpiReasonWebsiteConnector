@@ -112,7 +112,11 @@ async function sendWithProvider(env, email, subject, html, text) {
     }),
     resend: () => fetch("https://api.resend.com/emails", {
       method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ from, to: [email], subject, html, text }),
+      // No click tracking and no open pixel: a tracking domain rewrites the sign-in link into
+      // something like us-east-1.resend-clicks.com/CL0/http:%2F%2F…, which mangles the address and
+      // can swallow the redirect. The link must stay exactly the link we wrote.
+      body: JSON.stringify({ from, to: [email], subject, html, text,
+        click_tracking: false, open_tracking: false }),
     }),
     mailersend: () => fetch("https://api.mailersend.com/v1/email", {
       method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -237,7 +241,9 @@ function signedIn(email, back, extra = {}) {
 async function mailLink(request, env, email, back, again = false) {
   const now = Date.now();
   if (now - (lastSent.get(email) || 0) < RESEND_AFTER) {
-    return json({ ok: true, sent: true, told: "check" });
+    // One letter a minute per address: asked again, say so instead of printing a bare "check".
+    return json({ ok: true, sent: true, told: "check",
+      error: "A letter was sent a moment ago. Give it a minute, then ask again." });
   }
   const t = token();
   links.set(t, { email, at: now });
@@ -279,7 +285,8 @@ export async function linkLogin(request, env) {
 }
 
 function redirect(location, env, request) {
-  return new Response(null, { status: 302, headers: { location } });
+  // no-store: a link that was already used must not be replayed out of a cache.
+  return new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
 }
 
 function safeBack(raw) {

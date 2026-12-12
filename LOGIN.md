@@ -56,6 +56,22 @@ needs no provider account, and it works on a phone.
 Limits, on purpose: one letter a minute per address, six wrong guesses, fifteen minutes to live.
 Codes are held in the Worker's memory, so a restart forgets them — ask again.
 
+## A password, after the first code
+
+The code is the proof; the password is the habit. A visitor's first sign-in is a code, and right after
+it the chat offers **"Choose a password (8+)"**. From then on:
+
+- *Sign in with a password instead* → address and password, no letter, no waiting.
+- A forgotten password is reset the same way it was first set: ask for a code, then choose a new one.
+- The password is stored as **PBKDF2-SHA256, 100 000 rounds, a random 16-byte salt**, in the Registry
+  Durable Object, in its own `passwd` table — never in the user record, so no catalog listing, profile
+  export or MCP answer can carry it.
+- A wrong address and a wrong password give the same answer, and an unknown address still costs the
+  same work, so timing does not say who has an account.
+
+Eight characters minimum, no other rule: a passphrase is better than a "strong" short password, and the
+code path stays available to anyone who forgets.
+
 ## Sending the letter
 
 One of three free-tier services, all plain HTTPS, all free to start:
@@ -78,6 +94,23 @@ service gives you. A letter from an unverified sender is dropped by the service,
 **With no mail service set at all the site still works**: the code is printed in the Worker log and
 shown in the chat marked as development. That is deliberate — it lets the whole site be tested before
 any mail account exists.
+
+## Should this site have its own mailbox?
+
+Not for sending the sign-in code: the three services above send it, and a mailbox of its own would not
+change that. A mailbox of its own is worth it for **receiving** — the address a user writes to when
+something breaks — and the free choices that prune themselves are:
+
+| Where | Free | Pruning |
+| --- | --- | --- |
+| Gmail | yes | none automatic; filters can delete after 30 days |
+| Zoho Mail (own domain) | 5 GB, 1 user | rules that delete after N days |
+| Proton Mail | 1 GB | none automatic, but nothing is scanned |
+| Cloudflare Email Routing | unlimited forwarding | forwards, keeps nothing — the cleanest: mail never sits anywhere |
+
+Cloudflare Email Routing is the one that fits this project: the domain is already at Cloudflare, it
+forwards `bot@yourdomain` to your own inbox, stores no message at all, and costs nothing. The letter
+the user receives comes from the mail service, not from that address — the address is for replies.
 
 ## Hugging Face instead of OpenAI
 

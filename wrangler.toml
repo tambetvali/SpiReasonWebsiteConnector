@@ -1,0 +1,35 @@
+name = "laegos-connector"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# One Worker, one free tier. Static assets are free and unlimited on every plan.
+[assets]
+directory = "public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# SQLite-backed Durable Objects: the only kind Workers Free allows, and the only
+# state store we need (5 GB, 5M row reads/day, 100k row writes/day on Free).
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+[[durable_objects.bindings]]
+name = "CHAT"
+class_name = "ChatRoom"
+
+[[durable_objects.bindings]]
+name = "SPAM"
+class_name = "SpamGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Registry", "ChatRoom", "SpamGate"]
+
+[vars]
+SITE_TITLE = "LaeGOS Connector"
+BOT_NAME = "Laegna SpiReason bot"
+# Presence rings in seconds: 10 minutes, 1 hour, 6 hours, 24 hours.
+PRESENCE_RINGS = "600,3600,21600,86400"
+# Set with: wrangler secret put OPENAI_API_KEY   (spam / strong bits)
+# Set with: wrangler secret put GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   (and the others)

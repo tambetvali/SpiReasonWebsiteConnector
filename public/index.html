@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LaeGOS Connector — Laegna &amp; Spireason</title>
+<meta name="description" content="User catalog with six-bit I Ching status, profiles, link books and live chat for spireason.neocities.org." />
+<link rel="icon" type="image/png" href="/img/laegna-small.png" />
+<link rel="apple-touch-icon" href="/img/laegna.png" />
+<meta property="og:title" content="LaeGOS Connector — Laegna &amp; Spireason" />
+<meta property="og:image" content="/img/laegna.png" />
+<meta name="theme-color" content="#6d4bb0" />
+<style>
+  :root {
+    --ink: #16121c; --paper: #f7f4ee; --muted: #6b6478; --line: #d9d2c7;
+    --yang: #16121c; --yin: #b9b1a4; --accent: #6d4bb0; --warn: #b3261e; --soft: #efe9de;
+    --ok: #2f6d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #ece7dd; --paper: #14111a; --muted: #a49cb4; --line: #322b3d;
+            --yang: #ece7dd; --yin: #4a4356; --accent: #b39df0; --warn: #ff7a70; --soft: #1f1a28; --ok: #7fc9a3; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 15px/1.55 ui-serif, Georgia, "Times New Roman", serif; }
+  a { color: var(--accent); }
+  header.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+               padding: 14px 20px; border-bottom: 1px solid var(--line);
+               background: linear-gradient(180deg, var(--soft), transparent); }
+  header.top h1 { font-size: 17px; margin: 0; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  header.top h1 img { width: 30px; height: auto; display: block; }
+  .hero { display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+          border-bottom: 1px solid var(--line); padding: 12px 20px 0; max-width: 1240px; margin: 0 auto; }
+  .hero .mark { width: 92px; height: auto; }
+  .hero p { margin: 4px 0 12px; max-width: 56ch; color: var(--muted); font-size: 14px; }
+  header.top .spacer { flex: 1; }
+  .providers { display: flex; gap: 8px; flex-wrap: wrap; }
+  .providers button, .btn { font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); }
+  .providers button:disabled { opacity: .45; cursor: not-allowed; }
+  main { display: grid; grid-template-columns: 1fr 400px; gap: 20px; padding: 20px; max-width: 1240px; margin: 0 auto; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  section h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  select, input[type=text], textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--paper); color: var(--ink); }
+  textarea { width: 100%; min-height: 64px; }
+  .user { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px; align-items: center;
+          padding: 10px 0; border-top: 1px solid var(--line); }
+  .user:first-of-type { border-top: 0; }
+  .hex { text-align: center; font-size: 12px; color: var(--muted); }
+  .hex .lines { display: inline-block; margin-bottom: 2px; }
+  .line { height: 4px; width: 30px; margin: 3px 0; background: var(--yang); }
+  .line.yin { background: linear-gradient(90deg, var(--yin) 0 12px, transparent 12px 18px, var(--yin) 18px 30px); }
+  .who { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .who img.avatar { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .bits { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .bit { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+         cursor: pointer; background: transparent; color: var(--muted); font-family: inherit; }
+  .bit.on { background: var(--yang); color: var(--paper); border-color: var(--yang); }
+  .bit.flag-on { background: var(--soft); color: var(--ink); border-style: dashed; }
+  .bit.violation { background: var(--warn); color: #fff; border: 0; }
+  #chatFrame { width: 100%; height: 660px; border: 1px solid var(--line); border-radius: 12px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 18px; max-width: 560px; background: var(--paper); color: var(--ink); }
+  .book { border-top: 1px solid var(--line); padding: 8px 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1><img src="/img/laegna-small.png" alt="" width="30" height="33" />LaeGOS Connector</h1>
+  <span class="hint">for spireason.neocities.org</span>
+  <span class="spacer"></span>
+  <div class="providers" id="providers"></div>
+  <button id="meBtn" class="btn" title="Your profile">Sign in</button>
+</header>
+<div class="hero">
+  <div>
+    <p>Laegna &amp; Spireason — a living catalog of readers and writers. Each profile carries six I Ching lines: below, what others and the bot see in you; above, what the gate flags.</p>
+  </div>
+  <img class="mark" src="/img/laegna.png" alt="Laegna & SpiReason" width="92" height="101" loading="lazy" />
+</div>
+
+<main>
+  <div>
+    <section>
+      <h2>User catalog</h2>
+      <div class="row" style="margin-bottom:10px">
+        <label class="hint">Order
+          <select id="axis">
+            <option value="strength">Strength (trust &gt; verified &gt; interesting)</option>
+            <option value="trust">Trust</option>
+            <option value="verified">Verified</option>
+            <option value="interesting">Interesting</option>
+          </select>
+        </label>
+        <label class="hint">Direction
+          <select id="direction">
+            <option value="asc">Larger-first (ascending)</option>
+            <option value="desc">Smaller-first (descending)</option>
+          </select>
+        </label>
+        <button class="bit on" id="hideFlags" title="Boring and suspicious are hidden in all cases by default">Hide boring &amp; suspicious</button>
+      </div>
+      <div id="catalog" class="hint">Loading catalog…</div>
+    </section>
+
+    <section style="margin-top:20px">
+      <h2>Link books</h2>
+      <div id="books" class="hint">No link books yet.</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="newBook">New link book</button>
+      </div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Chat</h2>
+      <iframe id="chatFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
+      <div class="row" style="margin-top:8px">
+        <a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab or window &#8599;</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="profileDialog">
+  <form method="dialog" id="profileForm">
+    <h2 style="margin-top:0">Your profile</h2>
+    <p class="hint" id="hexLine"></p>
+    <label class="hint">Display name<br /><input type="text" name="display" /></label><br />
+    <label class="hint">Status<br /><input type="text" name="status" /></label><br />
+    <label class="hint">Bio<br /><textarea name="bio"></textarea></label>
+    <div class="row" style="margin-top:8px">
+      <button class="bit" type="button" data-toggle="visible">Visible in catalog</button>
+      <button class="bit" type="button" data-toggle="presenceVisible">Show presence</button>
+      <button class="bit" type="button" data-toggle="chatEnabled">Chat enabled</button>
+      <button class="bit" type="button" id="botVerified" title="The main bot's verification in your own case">Bot verification</button>
+    </div>
+    <h3 class="hint" style="margin:10px 0 4px">Show my scores</h3>
+    <div class="row">
+      <button class="bit" type="button" data-axis="trust">Trust</button>
+      <button class="bit" type="button" data-axis="verified">Verified</button>
+      <button class="bit" type="button" data-axis="interesting">Interesting</button>
+    </div>
+    <h3 class="hint" style="margin:10px 0 4px">Hide flag bits in my case</h3>
+    <div class="row">
+      <button class="bit" type="button" data-hide="boring">Boring</button>
+      <button class="bit" type="button" data-hide="suspicious">Suspicious</button>
+      <button class="bit" type="button" id="hideViolation" title="Only when no trusted report and no moderation enforced it">Violation</button>
+    </div>
+    <h3 class="hint" style="margin:10px 0 4px">Personal information</h3>
+    <div class="row">
+      <input type="text" id="contactValue" placeholder="e-mail, network, link…" />
+      <select id="contactVisibility">
+        <option value="catalog">Catalog</option>
+        <option value="users">Signed-in users</option>
+        <option value="private">Only me</option>
+      </select>
+      <button class="bit" type="button" id="contactAdd">Add</button>
+    </div>
+    <p style="text-align:right"><button class="btn" value="save">Save</button></p>
+  </form>
+</dialog>
+
+<dialog id="bookDialog">
+  <form method="dialog" id="bookForm">
+    <h2 style="margin-top:0">Link book</h2>
+    <label class="hint">Title<br /><input type="text" name="title" /></label><br />
+    <label class="hint">Icon (one emoji or two letters)<br /><input type="text" name="icon" maxlength="4" /></label><br />
+    <label class="hint">Banner URL<br /><input type="text" name="banner" /></label><br />
+    <label class="hint">Introduction<br /><textarea name="intro"></textarea></label>
+    <label class="hint">Chapters (one per line: title | link | link …)<br /><textarea name="chapters" style="min-height:90px"></textarea></label>
+    <label class="hint">Conclusion<br /><textarea name="conclusion"></textarea></label>
+    <p style="text-align:right"><button class="btn" value="save">Save book</button></p>
+  </form>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { me: null, users: [] };
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  return res.json();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function linesHtml(hex) {
+  return hex.lines.slice(0, 6).reverse().map((l) => `<div class="line ${l.solid ? "yang" : "yin"}"></div>`).join("");
+}
+
+function hexHtml(u) {
+  return `<div class="hex" title="Hexagram ${u.hexagram.number} — ${u.hexagram.title} (${u.hexagram.text})">
+    <div class="lines">${linesHtml(u.hexagram)}</div>
+    <div>${u.hexagram.number}</div>
+  </div>`;
+}
+
+async function loadProviders() {
+  const list = await api("/api/providers");
+  $("#providers").innerHTML = list.map((p) =>
+    `<button ${p.enabled ? "" : "disabled"} onclick="location.href='/auth/${p.key}'" title="${p.enabled ? "Sign in with " + p.label : "Not configured yet"}">${p.label}</button>`
+  ).join("");
+}
+
+async function loadCatalog() {
+  const data = await api("/api/catalog", {
+    axis: $("#axis").value,
+    direction: $("#direction").value,
+    hideFlags: $("#hideFlags").classList.contains("on"),
+  });
+  state.users = data.users || [];
+  if (!state.users.length) { $("#catalog").textContent = "No users yet."; return; }
+  $("#catalog").innerHTML = state.users.map((u) => `
+    <div class="user">
+      ${hexHtml(u)}
+      <div>
+        <div class="who">${u.avatar ? `<img class="avatar" src="${escapeHtml(u.avatar)}" alt="" width="18" height="18" loading="lazy" />` : ""}${u.display || u.handle || u.id}
+          ${u.botSuggested ? '<span class="bit flag-on">suggested</span>' : ""}
+          ${u.status ? `<span class="meta">— ${u.status}</span>` : ""}
+        </div>
+        <div class="meta">${u.hexagram.number}. ${u.hexagram.title} · ${u.hexagram.text} · ${u.bits.toString(2).padStart(6, "0")}</div>
+      </div>
+      <div class="bits">
+        <button class="bit ${u.bits & 4 ? "on" : ""}" data-vote="trust" data-id="${u.id}">Trust</button>
+        <button class="bit ${u.bits & 2 ? "on" : ""}" data-vote="verified" data-id="${u.id}">Verified</button>
+        <button class="bit ${u.bits & 1 ? "on" : ""}" data-vote="interesting" data-id="${u.id}">Interesting</button>
+        <button class="bit ${u.flags.violation ? "violation" : ""}" data-report="violation" data-id="${u.id}">Violation</button>
+        <button class="bit ${u.flags.suspicious ? "flag-on" : ""}" data-report="suspicious" data-id="${u.id}">Suspicious</button>
+        <button class="bit ${u.flags.boring ? "flag-on" : ""}" data-report="boring" data-id="${u.id}">Boring</button>
+      </div>
+    </div>`).join("");
+}
+
+async function loadBooks() {
+  const list = await api("/api/books");
+  if (!Array.isArray(list) || !list.length) { $("#books").textContent = "No link books yet."; return; }
+  $("#books").innerHTML = list.map((b) => `
+    <div class="book"><b>${b.icon || "📖"} ${b.title}</b>
+      <div class="meta">${(b.intro || "").slice(0, 160)}</div></div>`).join("");
+}
+
+async function loadMe() {
+  const me = await api("/api/me");
+  state.me = me && me.id ? me : null;
+  $("#meBtn").textContent = state.me ? (state.me.display || "Profile") : "Sign in";
+}
+
+document.addEventListener("click", async (e) => {
+  const vote = e.target.closest("[data-vote]");
+  if (vote) {
+    if (!state.me) { alert("Sign in to rate other users."); return; }
+    const u = state.users.find((x) => x.id === vote.dataset.id);
+    const bit = { trust: 4, verified: 2, interesting: 1 }[vote.dataset.vote];
+    const next = (u.bits & bit) ? u.bits & ~bit & 7 : (u.bits & 7) | bit;
+    await api("/api/vote", { target: u.id, axis: "strength", value: next });
+    loadCatalog();
+    return;
+  }
+  const report = e.target.closest("[data-report]");
+  if (report) {
+    if (!state.me) { alert("Sign in to report users."); return; }
+    const kind = report.dataset.report;
+    const reason = prompt(`Report ${report.dataset.id} as ${kind}? Optional reason:`) ?? "";
+    await api("/api/report", { target: report.dataset.id, kind, reason });
+    loadCatalog();
+    return;
+  }
+  const toggle = e.target.closest("[data-toggle]");
+  if (toggle && state.me) {
+    const key = toggle.dataset.toggle;
+    const on = toggle.classList.toggle("on");
+    await api("/api/visibility", { [key]: on });
+    return;
+  }
+  const axis = e.target.closest("[data-axis]");
+  if (axis && state.me) {
+    const on = axis.classList.toggle("on");
+    await api("/api/visibility", { axis: axis.dataset.axis, shown: on });
+    return;
+  }
+  const hide = e.target.closest("[data-hide]");
+  if (hide && state.me) {
+    await api("/api/hide-flags", { kinds: [hide.dataset.hide] });
+    hide.classList.add("flag-on");
+    return;
+  }
+});
+
+$("#hideFlags").onclick = (e) => { e.target.classList.toggle("on"); loadCatalog(); };
+
+$("#botVerified").onclick = async (e) => {
+  if (!state.me) return;
+  const on = !e.target.classList.contains("on");
+  await api("/api/bot-verification", { on });
+  e.target.classList.toggle("on", on);
+};
+
+$("#meBtn").onclick = async () => {
+  if (!state.me) { $("#providers").scrollIntoView({ behavior: "smooth" }); return; }
+  const f = $("#profileForm");
+  f.display.value = state.me.display || "";
+  f.status.value = state.me.status || "";
+  f.bio.value = state.me.bio || "";
+  const h = state.me.hexagram;
+  $("#hexLine").textContent = `Hexagram ${h.number} — ${h.title} (${h.text}). Bits ${state.me.bits.toString(2).padStart(6, "0")}: lower trigram positive, upper trigram flags.`;
+  document.querySelectorAll("[data-toggle]").forEach((b) => {
+    const key = b.dataset.toggle;
+    b.classList.toggle("on", Boolean(state.me[key]));
+  });
+  document.querySelectorAll("[data-axis]").forEach((b) => {
+    b.classList.toggle("on", state.me.visibility?.[b.dataset.axis] !== false);
+  });
+  $("#botVerified").classList.toggle("on", !state.me.botSuggested);
+  $("#profileDialog").showModal();
+};
+
+$("#profileForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  await api("/api/profile", { display: f.display.value, status: f.status.value, bio: f.bio.value });
+  $("#profileDialog").close();
+  loadMe(); loadCatalog();
+});
+
+$("#contactAdd").onclick = async () => {
+  const value = $("#contactValue").value.trim();
+  if (!value) return;
+  await api("/api/contact", { kind: "info", value, visibility: $("#contactVisibility").value });
+  $("#contactValue").value = "";
+};
+
+$("#newBook").onclick = () => {
+  if (!state.me) { alert("Sign in to write a link book."); return; }
+  $("#bookDialog").showModal();
+};
+
+$("#bookForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const chapters = f.chapters.value.split("\n").map((line) => {
+    const [title, ...links] = line.split("|").map((s) => s.trim());
+    if (!title) return null;
+    return { title, links: links.filter(Boolean).map((url) => ({ url })), intro: "", conclusion: "" };
+  }).filter(Boolean);
+  await api("/api/book/save", {
+    book: { title: f.title.value, icon: f.icon.value, banner: f.banner.value, intro: f.intro.value, conclusion: f.conclusion.value, chapters },
+  });
+  $("#bookDialog").close();
+  loadBooks();
+});
+
+$("#axis").onchange = loadCatalog;
+$("#direction").onchange = loadCatalog;
+
+loadProviders(); loadMe(); loadCatalog(); loadBooks();
+</script>
+</body>
+</html>

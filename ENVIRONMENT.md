@@ -135,6 +135,21 @@ https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/github/callback
 `/user/emails` for the verified primary one, so a private address still resolves. An OAuth App is
 enough; a GitHub App is not needed.
 
+**The error is not a bug on this site.** GitHub answers *"the redirect_uri is not associated with this
+application"* (in the visitor's language) whenever the callback URL registered on the OAuth App differs
+by a character from the one the Worker sends. It is exact — scheme, host, path, no trailing slash,
+no port — so `http://` instead of `https://`, a missing `/auth/github/callback`, an extra `/`, or a
+preview host in the box all produce it. Open <https://github.com/settings/developers>, press your app,
+and put the line below in *Authorization callback URL* alone (one app holds one callback):
+
+```
+https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/github/callback
+```
+
+If the app's *Homepage URL* is empty GitHub also refuses to save, so fill it with
+`https://spireasonwebsiteconnector.tambetvali.workers.dev` while you are there. Then sign in again from
+`/chat`: the consent screen appears in the frame inside the page.
+
 **Check:** `/api/whoami` shows `"key":"github","enabled":true`. Half a key shows as
 `hasId:false, hasSecret:true` or the other way round, and the chat says which name to add.
 

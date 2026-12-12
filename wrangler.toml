@@ -10,7 +10,9 @@ compatibility_date = "2026-11-01"
 [assets]
 directory = "public"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+# Every page here is a real file (index.html, chat.html, embed.html) and the plugin addresses are
+# answered by the Worker itself. A catch-all fallback would swallow them and serve the main page.
+not_found_handling = "none"
 
 # SQLite-backed Durable Objects: the only kind Workers Free allows, and the only
 # state store we need (5 GB, 5M row reads/day, 100k row writes/day on Free).

@@ -137,8 +137,9 @@ export default {
 
       // A plugin is a name, not only a surface: ChatViewPlug and ChatEditPlug, each with its own
       // address, so a link opens that plugin rather than whatever a prefix match reaches first.
-      if (PLUGIN_ALIASES[path]) {
-        return request.method === "GET" ? pluginPage(PLUGIN_ALIASES[path], request) : json({ error: "POST to the MCP endpoint" }, 405);
+      const pluginName = path.replace(/\/$/, "");
+      if (PLUGIN_ALIASES[pluginName]) {
+        return request.method === "GET" ? pluginPage(PLUGIN_ALIASES[pluginName], request) : json({ error: "POST to the MCP endpoint" }, 405);
       }
       if (path.startsWith("/mcp/")) {
         const mode = path.slice(5).replace(/\/$/, "");

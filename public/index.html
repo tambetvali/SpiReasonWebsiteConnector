@@ -629,7 +629,7 @@ $("#direction").onchange = loadCatalog;
 function showTab(name) {
   document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll(".panel").forEach((p) => p.dataset.active = String(p.dataset.panel === name));
-  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  // The address is not rewritten on a tab click: no "#home" appears out of nowhere.
   if (name === "archive") loadArchive();
   if (name === "links") loadLinks($("#linkSearch").value.trim());
 }

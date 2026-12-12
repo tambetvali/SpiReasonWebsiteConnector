@@ -153,7 +153,9 @@ Downloaders: `/api/plugin/manifest` (what this offers, including the iframe snip
 
 `render.yaml` describes a free web service and a cron job that scans links every six hours.
 Set `PUBLIC_ORIGIN` to the service URL so the manifest and OpenAPI documents carry absolute
-links. Storage: `DATABASE_URL` (Postgres) or `MONGODB_URI` (Atlas), else JSON files on disk.
+links. Storage: the Cloudflare deployment keeps its state in Durable Objects (SQLite) on the
+hosting server itself — nothing to configure. A Node host uses JSON files in `./data`, or
+`DATABASE_URL` if a Postgres is given.
 
 ## Live
 

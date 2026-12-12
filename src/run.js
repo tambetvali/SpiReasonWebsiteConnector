@@ -3,12 +3,12 @@
 // objects with a `fetch`; here those are plain classes with the same routes, backed by a
 // store. That keeps one implementation of the rules and two ways to run it.
 //
-//   DATABASE_URL   postgres://…        (Render Postgres, Neon, Supabase)
-//   MONGODB_URI    mongodb+srv://…     (MongoDB Atlas) — the store that survives restarts; wins over
-//   MONGODB_DB     laegos              the database name inside Atlas
-//   MONGODB_CERT   -----BEGIN CERT…    optional: the cluster's CA certificate (PEM or base64)
-//   DATABASE_URL   postgres://…        used when MONGODB_URI is absent
-//   STORE_DIR      ./data              (no database configured: JSON files on disk)
+// The deployment (Cloudflare) does not use this file at all: there the Registry and the chat are
+// Durable Objects with SQLite, so the data lives in the hosting server itself. This file is the
+// stand-in for a machine without that, and its default store is a plain JSON file on disk.
+//
+//   STORE_DIR      ./data              JSON files on disk — the default, no database needed
+//   DATABASE_URL   postgres://…        optional, for a Postgres you already run
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -41,7 +41,7 @@ class JsonFile {
   }
 }
 
-// Postgres and Mongo keep whole collections as JSON documents: the schema is small and the
+// Postgres keeps whole collections as JSON documents: the schema is small and the
 // free tiers are happier with few wide rows than with many narrow ones.
 class PgCollection {
   constructor(pool) { this.pool = pool; }
@@ -59,26 +59,10 @@ class PgCollection {
   }
 }
 
-class MongoCollection {
-  constructor(db) { this.db = db; }
-  async read(name, fallback) {
-    const doc = await this.db.collection("kv").findOne({ _id: name });
-    return doc ? doc.v : fallback;
-  }
-  async write(name, value) {
-    await this.db.collection("kv").updateOne({ _id: name }, { $set: { v: value, updatedAt: new Date() } }, { upsert: true });
-  }
-}
-
-// A database is the difference between a demo and a site: with one, chats, registered pages and
-// profiles survive a restart, a redeploy and a cold start. Atlas is the free one that never expires.
+// The store is chosen by what is configured, and nothing else. No Mongo: an Atlas cluster needs an
+// account, a certificate and a network rule, and none of that is needed to keep a chat.
+//   Postgres (DATABASE_URL) if it is given, otherwise JSON files on disk.
 export async function openCollection(env) {
-  if (env.MONGODB_URI) {
-    const { default: pg } = await import("pg");
-    const pool = new pg.Pool({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
-    console.log("[store] postgres");
-    return new PgCollection(pool);
-  }
   if (env.DATABASE_URL) {
     const { default: pg } = await import("pg");
     const pool = new pg.Pool({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });

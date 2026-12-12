@@ -1,5 +1,6 @@
-// One store for both hosts: Cloudflare Durable Objects (SQLite) in production on Workers,
-// and plain Node + Postgres (Render, Neon, Supabase) or Node + MongoDB Atlas here.
+// One store for both hosts: Cloudflare Durable Objects (SQLite) in production on Workers —
+// the data lives in the hosting server itself, with nothing to configure — and, for a plain
+// Node host, JSON files on disk (or a Postgres, if one is given).
 //
 // The server never talks to a database directly: it asks a store. `run.js` mounts the same
 // four faces on Node, so the connector runs identically on Cloudflare and on Render, and

@@ -26,7 +26,7 @@ once you own a domain.
 | **Resend** | the sign-in letter | yes, 100 a day / 3,000 a month | `RESEND_API_KEY` (secret) |
 | Cloudflare Email Service | an alternative sender, no other account | free plan: verified addresses only; $5/mo for strangers | `EMAIL` binding or `CLOUDFLARE_API_TOKEN` |
 | Hugging Face | moderation | yes | `HF_TOKEN` |
-| MongoDB Atlas | state on Node or Vercel | yes, M0 | `MONGODB_URI` |
+| Postgres (optional) | state on a Node host, if you want a database there | yes | `DATABASE_URL` |
 | OpenAI | moderation, better calibrated | no, paid | `OPENAI_API_KEY` |
 | Google, GitHub, Microsoft, Facebook, Instagram, X | provider sign-in — **all off** | conditions attached, see the section before chapter 5 | `*_CLIENT_ID` / `*_CLIENT_SECRET` |
 
@@ -144,56 +144,25 @@ and a genuinely abusive line, it comes back red as a violation.
 
 ---
 
-## Chapter 3 — MongoDB Atlas (the database)
+## Chapter 3 — where the data lives (nothing to set up)
 
-This is the store that keeps chats, registered pages and repos, profiles and link books **across
-restarts**. Without it the Node/Vercel deployment keeps state in memory and loses it on a cold start.
-The Cloudflare deployment keeps its own SQLite Durable Objects and does not need this.
+There is no database to register for, and no account to create. The deployed site keeps its data
+**on the hosting server itself**:
 
-**Set these two:**
+| Where | What it is | Who needs to set it up |
+| --- | --- | --- |
+| Cloudflare Durable Objects (SQLite) | the registry, the chat, the moderation gate — the whole site's state | nobody: it is part of the Worker and is created on the first request |
+| `./data/*.json` (only on a Node host) | the same state, as plain files, when the site runs from `src/run.js` | nobody: it is the default |
 
-| Name | Value |
-| --- | --- |
-| `MONGODB_URI` | `mongodb+srv://user:password@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority` |
-| `MONGODB_DB` | `laegos` (optional; this is the default) |
+On Cloudflare there is nothing to configure at all. The Durable Objects are declared in
+`wrangler.toml`, they are free on the plan this project uses, and they keep their rows across
+deploys — a new version of the code does not touch them.
 
-**Where to get them:** <https://cloud.mongodb.com> → create a free account → *Create* a cluster,
-choose **M0 Free** (512 MB, no card, never expires) → *Database Access* → *Add New Database User*,
-pick **Password** authentication, write the user and password down → *Network Access* → *Add IP
-Address* → **Allow access from anywhere** `0.0.0.0/0` (a serverless host has no fixed address) →
-*Database → Connect → Drivers* and copy the connection string, replacing `<password>` with the one
-you wrote down.
+A Node host keeps its state in `./data` unless `DATABASE_URL` names a Postgres. That is all; no
+Atlas cluster, no connection string, no certificate.
 
-**Details:** the store keeps everything under one `kv` collection with an `updatedAt` stamp, so a
-single document per area (`chat`, `links`, `registry`) is readable in the Atlas browser. Chats, the
-registered pages and their summaries, profiles and link books all live there. Put this on the host
-that runs `src/run.js` (Render, a VPS, Vercel) as `MONGODB_URI`; on Cloudflare the equivalent is the
-Durable Object SQLite, which needs nothing.
-
-**A third, optional value — `MONGODB_CERT`:**
-
-| Name | Value |
-| --- | --- |
-| `MONGODB_CERT` | the cluster's CA certificate, as PEM text or base64 of it |
-
-Most free **M0** clusters need nothing: their connection string ends in `mongodb.net/?retryWrites=true&w=majority`
-and the certificate chain is the public one, so Node verifies it with the system roots and you are done.
-You only need this for a cluster that hands out its own certificate — a private or dedicated cluster, or
-a connection string that fails with `MongoServerError: unable to verify the first certificate` or
-`SSL routines: certificate verify failed`. Then paste the certificate from Atlas (*Database → Connect →
-Drivers → TLS/SSL certificate*, download the `.pem`) into `MONGODB_CERT` as text, or as its base64 if the
-value must be one line. It is added beside the system roots, not instead of them, and
-`tlsAllowInvalidCertificates` stays off — the certificate is trusted, not the check skipped.
-
-**About the 24 months:** a CA certificate is not a login and does not expire your data. The cluster's own
-certificate rotates long before it lapses, and the public roots Atlas issues from are renewed by the
-library; the 24-month date on the file you downloaded only says when that copy should be fetched again.
-If it ever does lapse, replace the value — the store is untouched, because nothing is encrypted with it.
-What *does* expire on a free tier is nothing at all: M0 has no expiry date.
-
-**Check:** start the server and read its first log line — `[store] mongodb atlas: laegos`. With no
-`MONGODB_URI` it says `[store] json files in ./data` instead. A bad or unrelated certificate shows up
-right there as a connect error, before the site starts answering.
+**Check:** open the site and post a message; reload the page — the message is still there. That is
+the store working. On a Node host the first log line says `[store] json files in ./data`.
 
 ---
 

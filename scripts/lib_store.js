@@ -1,5 +1,5 @@
 // One way to reach the store from a script: the same persistence choice the server makes
-// (Postgres, MongoDB Atlas, or JSON files), without opening a port.
+// (Postgres if DATABASE_URL is set, otherwise JSON files), without opening a port.
 import { NodeRegistry } from "../src/run.js";
 import { createRequire } from "node:module";
 
@@ -20,20 +20,6 @@ export async function openStore(env = process.env) {
         await pool.query("CREATE TABLE IF NOT EXISTS kv (k text primary key, v jsonb not null)");
         await pool.query("INSERT INTO kv (k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
           [name, JSON.stringify(value)]);
-      },
-    };
-  } else if (env.MONGODB_URI) {
-    const { MongoClient } = require("mongodb");
-    const client = new MongoClient(env.MONGODB_URI);
-    await client.connect();
-    const db = client.db(env.MONGODB_DB || "laegos");
-    col = {
-      async read(name, fallback) {
-        const doc = await db.collection("kv").findOne({ _id: name });
-        return doc ? doc.v : fallback;
-      },
-      async write(name, value) {
-        await db.collection("kv").updateOne({ _id: name }, { $set: { v: value } }, { upsert: true });
       },
     };
   } else {

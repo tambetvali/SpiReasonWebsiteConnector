@@ -1,6 +1,6 @@
 // Vercel entry: one serverless function answering every route the connector has.
-// Vercel's disk is read-only and shared by no one, so state lives in Postgres (DATABASE_URL),
-// MongoDB Atlas (MONGODB_URI) or — for a demo — in memory.
+// Vercel's disk is read-only and shared by no one, so state lives in Postgres (DATABASE_URL) or —
+// for a demo — in memory. The real site is the Cloudflare Worker, whose Durable Objects keep it.
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";

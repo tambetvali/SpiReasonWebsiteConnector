@@ -475,7 +475,7 @@ async function signInNow(e) {
   try {
     res = await fetch("/api/signin", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, password, again: !password && signInTried,
+      body: JSON.stringify({ email, password,
         back: `/chat?room=${encodeURIComponent(currentRoom())}` }),
     });
   } catch {
@@ -487,20 +487,12 @@ async function signInNow(e) {
     const data = await res.json();
     signInTried = true;
     if (data.sent) {
-      note.textContent = data.error || "Check your e-mail: open the link to sign in.";
+      // One answer, whatever the password was and whoever the address belongs to.
+      note.textContent = "Open the letter we sent to " + email + " — the link signs you in.";
       $("#passBox").value = "";
       return;
     }
-    if (data.devLink) {
-      // No letter could leave, so the link is right here. Still one click, still the same link.
-      note.innerHTML = "";
-      const a = document.createElement("a");
-      a.href = data.devLink;
-      a.textContent = "Open your sign-in link";
-      a.style.color = "var(--accent)";
-      note.appendChild(a);
-      return;
-    }
+    if (!res.ok && data.error) { note.textContent = data.error; return; }
     if (res.ok && data.ok) {
       // Signed in: the row goes away at once, and the name arrives a moment later. Nothing hangs.
       note.textContent = "Signed in.";

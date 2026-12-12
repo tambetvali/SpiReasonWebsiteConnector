@@ -12,7 +12,7 @@
 //                          whether an address is registered.
 //   GET  /auth/link?t=… -> the link signs the visitor in at once and sends them to /password
 //   POST /api/password { password, password2 } -> set or change the password; a session is needed.
-//   POST /api/signin  { email, again: true } -> the link expired: one letter more, nothing else.
+//   POST /api/signin  { email }            -> one letter, the same one, whoever the address belongs to.
 import { sessionCookie } from "./auth.js";
 
 const LINK_TTL = 30 * 60 * 1000;   // a link lives half an hour
@@ -188,12 +188,13 @@ async function sendLetter(env, email, subject, html, text) {
   return { sent: false, error: why };
 }
 
-function linkLetter(url, fresh) {
-  const text = `${fresh ? "Welcome. " : ""}Open this link to sign in:\n\n${url}\n\n` +
+function linkLetter(url) {
+  // The same letter for everybody. Whether the address is new is not something the letter says.
+  const text = `Open this link to sign in:\n\n${url}\n\n` +
     `It works once, for half an hour, and it also lets you set a password. ` +
     `If you did not ask for it, ignore this letter.`;
   const html = `<div style="font:16px/1.6 Georgia,serif;color:#101a2e">
-  <p style="margin:0 0 .8rem">${fresh ? "Welcome. " : ""}Open this link to sign in:</p>
+  <p style="margin:0 0 .8rem">Open this link to sign in:</p>
   <p style="margin:0 0 .8rem"><a href="${url}" style="color:#1b4fa0">Sign in to LaeGOS Connector</a></p>
   <p style="margin:0;color:#5a5240">It works once, for half an hour, and it also lets you set a password.
   If you did not ask for it, ignore this letter.</p></div>`;
@@ -233,22 +234,20 @@ function isPrivate(origin) {
 
 // ---- signing in ---------------------------------------------------------------------------------
 
-// POST /api/signin { email, password? , again? }
+// POST /api/signin { email, password? } — a right password signs in; everything else gets a letter.
 export async function signIn(request, env, body) {
   const email = normalise(body.email);
   const password = String(body.password || "");
   if (!email) return json({ error: "That does not look like an e-mail address." }, 400);
 
+  // A password signs in only when it is right. Anything else — a wrong password, no password yet,
+  // no such user — gets the same letter and the same words, so nothing tells who is registered.
   if (password) {
     const res = await registryFetch(env, "/password/get", { id: email });
     const row = await res.json().catch(() => ({}));
     const ok = row && row.hash ? await checkPassword(password, row.hash) : false;
     if (ok) return signedIn(email, body.back);
-    // The same answer for a wrong password and for no password yet: ask for a letter, say nothing
-    // about who is registered.
-    return mailLink(request, env, email, body.back);
   }
-  if (body.again) return mailLink(request, env, email, body.back, true);
   return mailLink(request, env, email, body.back);
 }
 
@@ -263,29 +262,40 @@ function signedIn(email, back, extra = {}) {
   });
 }
 
-async function mailLink(request, env, email, back, again = false) {
+async function mailLink(request, env, email, back) {
   const now = Date.now();
-  if (now - (lastSent.get(email) || 0) < RESEND_AFTER) {
-    // One letter a minute per address: asked again, say so instead of printing a bare "check".
-    return json({ ok: true, sent: true, told: "check",
-      error: "A letter was sent a moment ago. Give it a minute, then ask again." });
-  }
+  // Asked twice in a minute: the same answer as the first time. No "already sent" hint, no
+  // second letter, and nothing that says whether this address is known.
+  if (now - (lastSent.get(email) || 0) < RESEND_AFTER) return json({ ok: true, sent: true, told: "check" });
   const t = token();
   links.set(t, { email, at: now });
   for (const [k, v] of links) if (now - v.at > LINK_TTL) links.delete(k);
   lastSent.set(email, now);
 
-  const known = Boolean((await userRecord(env, email)).created_at);
-  const url = `${originOf(request, env)}/auth/link?t=${encodeURIComponent(t)}` +
+  // One letter, the same letter, whoever the address belongs to. No branch for "new" and none for
+  // "forgot", because that branch would be a way to ask the site who has an account.
+  const origin = originOf(request, env);
+  if (env.LOCAL_HOST && isPrivate(origin)) {
+    // A stand-in with no public address and no mail service: it cannot sign anyone in, and it does
+    // not print a link to itself that would open nothing for the person who asked.
+    links.delete(t);
+    lastSent.delete(email);
+    return json({ ok: false, sent: false,
+      error: "This copy has no mail service and no public address, so it cannot send a sign-in letter. Use the deployed site." }, 503);
+  }
+  const url = `${origin}/auth/link?t=${encodeURIComponent(t)}` +
     (back ? `&back=${encodeURIComponent(safeBack(back))}` : "");
-  const { text, html } = linkLetter(url, !known);
-  const subject = known ? "Your sign-in link" : "Welcome to LaeGOS Connector";
-  const result = await sendLetter(env, email, subject, html, text);
+  const { text, html } = linkLetter(url);
+  const result = await sendLetter(env, email, "Sign in to LaeGOS Connector", html, text);
 
-  if (result.sent) return json({ ok: true, sent: true, told: "check" });
-  // No letter could leave: the link is shown, so the site still works. Marked as development.
-  console.log(`[mail] no letter for ${email} (${result.error}) — link: ${url}`);
-  return json({ ok: true, sent: false, devLink: url, hint: result.error || "" });
+  if (!result.sent) {
+    // The letter did not leave. The person is told exactly that, in words, and given nothing else:
+    // no link on the page, no console secret, no alternative way in.
+    console.error(`[mail] letter to ${email} did not leave: ${result.error}`);
+    return json({ ok: false, sent: false,
+      error: "The sign-in letter could not be sent just now. Nothing was created. Try again in a moment." }, 502);
+  }
+  return json({ ok: true, sent: true, told: "check" });
 }
 
 // GET /auth/link?t=… — the link in the letter: one use, half an hour, and straight in.

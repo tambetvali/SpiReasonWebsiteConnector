@@ -536,8 +536,11 @@ export async function startServer({ port = Number(process.env.PORT || 10000), en
   const registry = new NodeRegistry(col);
   const chat = new NodeChat(col, env);
   const gate = new NodeGate(env);
+  // The local host is a stand-in for the deployment, and it says so: with no mail service and no
+  // public address, it refuses to hand out links and refuses to mail, instead of pretending.
   const runtimeEnv = {
     ...env,
+    LOCAL_HOST: "1",
     REGISTRY: { idFromName: () => "registry", get: () => registry },
     CHAT: { idFromName: (name) => name, get: () => chat },
     SPAM: { idFromName: () => "gate", get: () => gate },

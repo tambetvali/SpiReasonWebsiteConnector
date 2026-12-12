@@ -1,189 +1,252 @@
-# Environment variables
+# Environment variables — the dashboard manual
 
-Everything the Worker reads, where each value comes from, and what breaks without it.
+Everything is set on one page:
 
-Live deployment: <https://spireasonwebsiteconnector.tambetvali.workers.dev>
+**<https://dash.cloudflare.com/8e95162c27692f134460856354edaeb2/workers/services/view/spireasonwebsiteconnector/production/settings>**
 
-Set a secret with `wrangler secret put NAME`, or in the dashboard under
-**Workers & Pages → laegos-connector → Settings → Variables and Secrets**.
-Plain variables live in `wrangler.toml` under `[vars]`; edit and redeploy, or override them in the dashboard.
+It has two sections. Use both:
 
----
+- **Runtime Variables and Settings** — the plain variables (table below) and every secret. A secret is
+  added the same way as a variable: *Add variable* → type the name → paste the value → **Encrypt** →
+  *Save and deploy*.
+- **Bindings** — nothing to add. `REGISTRY`, `CHAT`, `SPAM` (Durable Objects) and `ASSETS` (static
+  files) come from `wrangler.toml` and are already there. Leave them alone.
 
-## 1. What works with nothing set
-
-| Capability | Needs | State on the live Worker |
-| --- | --- | --- |
-| Site, chat, pluglet, WebSockets | nothing | working |
-| MCP view and edit surfaces | nothing | working |
-| Presence, 6-bit status, crowns, link books | nothing | working |
-| Spam gate, local rules | nothing | working |
-| OpenAI moderation (enforced violations) | `OPENAI_API_KEY` | not set |
-| Sign-in: Google, GitHub, Microsoft, Facebook, Instagram | id + secret each | not set |
-| Sign-in: X | id only (public client, PKCE) | not set |
-
-The three Durable Objects (`REGISTRY`, `CHAT`, `SPAM`) are declared in `wrangler.toml` and created by
-Cloudflare on the first deploy: nothing to buy, no database to create, no card. Static assets are
-served from `public/`. This is why the site is already up without any configuration.
+After saving, open `/chat` and reload. Each chapter below is complete on its own: the variables, where
+the value comes from, the redirect URI, the traps, and how to check it worked.
 
 ---
 
-## 2. Identity providers
+## What needs nothing
 
-Two secrets per provider, named `<PROVIDER>_CLIENT_ID` and `<PROVIDER>_CLIENT_SECRET`.
-X is a public OAuth 2.0 client and needs only its id.
+The site, the chat, the WebSockets, presence, the 6-bit status, crowns, link books and both MCP
+plugins (`/ChatViewPlug`, `/ChatEditPlug`) work with no configuration at all. Only sign-in and the
+enforced OpenAI moderation need values.
 
-```bash
-wrangler secret put GOOGLE_CLIENT_ID
-wrangler secret put GOOGLE_CLIENT_SECRET
-wrangler secret put GITHUB_CLIENT_ID
-wrangler secret put GITHUB_CLIENT_SECRET
-wrangler secret put MICROSOFT_CLIENT_ID
-wrangler secret put MICROSOFT_CLIENT_SECRET
-wrangler secret put FACEBOOK_CLIENT_ID
-wrangler secret put FACEBOOK_CLIENT_SECRET
-wrangler secret put INSTAGRAM_CLIENT_ID
-wrangler secret put INSTAGRAM_CLIENT_SECRET
-wrangler secret put X_CLIENT_ID
-```
+---
 
-The redirect URI to register at every provider has the same shape:
+## Chapter 1 — Google
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | from Google, ends `.apps.googleusercontent.com` |
+| `GOOGLE_CLIENT_SECRET` | from Google, starts `GOCSPX-` |
+
+**Where to get them:** <https://console.cloud.google.com/apis/credentials> → *Create credentials →
+OAuth client ID → Web application*. If the project has no consent screen yet, fill **OAuth consent
+screen** first (External, app name, your e-mail, Save) — without it the client cannot be created.
+Copy *Client ID* and *Client secret* from the dialog.
+
+**Redirect URI to add there** (*Authorized redirect URIs*):
 
 ```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/google/callback
+```
+
+**Details:** scopes are `openid email profile`, which need no review. While the consent screen is in
+*Testing*, only accounts listed as test users can sign in; *Publish app* opens it to everyone. The
+address Google returns is the identity, so a person signing in with Google and later with GitHub on
+the same address is one user with one set of bits.
+
+**Check:** `/api/whoami` shows `"key":"google","enabled":true`.
+
+---
+
+## Chapter 2 — GitHub
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | from GitHub, 20 characters |
+| `GITHUB_CLIENT_SECRET` | from GitHub, shown once |
+
+**Where to get them:** <https://github.com/settings/developers> → *OAuth Apps → New OAuth App*.
+Homepage URL: `https://spireasonwebsiteconnector.tambetvali.workers.dev`. Then *Register application*,
+copy **Client ID**, press **Generate a new client secret** and copy it immediately — it is not shown
+again.
+
+**Authorization callback URL to set there:**
+
+```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/github/callback
+```
+
+**Details:** scope is `read:user user:email`. If the person's address is private, the Worker asks
+`/user/emails` for the verified primary one, so a private address still resolves. An OAuth App is
+enough; a GitHub App is not needed.
+
+**Check:** `/api/whoami` shows `"key":"github","enabled":true`.
+
+---
+
+## Chapter 3 — Microsoft
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `MICROSOFT_CLIENT_ID` | the *Application (client) ID* on the app's Overview page |
+| `MICROSOFT_CLIENT_SECRET` | the secret's **Value**, not its Secret ID |
+
+**Where to get them:** <https://entra.microsoft.com> → *App registrations → New registration*. Name
+it, choose *Accounts in any organizational directory and personal Microsoft accounts*, and under
+*Redirect URI* pick **Web** and paste the URI below. Then *Certificates & secrets → New client
+secret*: copy the **Value** column the moment it appears; the *Secret ID* next to it will not work.
+
+**Redirect URI to set there (platform: Web):**
+
+```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/microsoft/callback
+```
+
+**Details:** scopes are `openid email profile`. The secret expires — 24 months at most — and sign-in
+stops on that day, so put the expiry date in a calendar. No API permission needs granting; the
+OpenID scopes are consented at sign-in.
+
+**Check:** `/api/whoami` shows `"key":"microsoft","enabled":true`.
+
+---
+
+## Chapter 4 — Facebook
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `FACEBOOK_CLIENT_ID` | the *App ID* |
+| `FACEBOOK_CLIENT_SECRET` | the *App Secret* (press *Show*) |
+
+**Where to get them:** <https://developers.facebook.com/apps> → *Create app* → type **Consumer** →
+add product **Facebook Login** → *Settings*. Both values are under *App settings → Basic*.
+
+**Valid OAuth Redirect URI to add there:**
+
+```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/facebook/callback
+```
+
+In the same *Facebook Login → Settings* page turn on **Client OAuth Login** and **Web OAuth Login**.
+**Details:** scopes are `email public_profile`. Facebook returns an address only if the person granted
+the e-mail permission and it is verified; if it does not, that visitor is identified by their Facebook
+id. While the app is in *Development* mode only admins, developers and testers can sign in — switch to
+**Live** for the public. Facebook requires HTTPS, which the workers.dev address is.
+
+**Check:** `/api/whoami` shows `"key":"facebook","enabled":true`.
+
+---
+
+## Chapter 5 — Instagram
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `INSTAGRAM_CLIENT_ID` | the *Instagram App ID* |
+| `INSTAGRAM_CLIENT_SECRET` | the *Instagram App Secret* |
+
+**Where to get them:** <https://developers.facebook.com/apps> → your app → add product **Instagram** →
+*API setup with Instagram login*. The two values are on that page (*Instagram App ID*, *Instagram App
+Secret*, press *Show*).
+
+**Redirect URI to add there:**
+
+```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/instagram/callback
+```
+
+**Details:** scope is `user_profile`. The Instagram login API returns **no e-mail**, so an Instagram
+visitor is identified by their account id and will not merge with their Google or GitHub account. If
+e-mail merging matters more than having the button, leave this chapter unset — the button then shows
+greyed, which is harmless.
+
+**Check:** `/api/whoami` shows `"key":"instagram","enabled":true`.
+
+---
+
+## Chapter 6 — X / Twitter
+
+**Set this one only:**
+
+| Name | Value |
+| --- | --- |
+| `X_CLIENT_ID` | the *Client ID* from the app's OAuth 2.0 settings |
+
+No secret is needed: X works as a public OAuth 2.0 client and the Worker sends PKCE. If you do set
+`X_CLIENT_SECRET` as well, it is used too.
+
+**Where to get it:** <https://developer.x.com/en/portal/dashboard> → *Projects & Apps* → your app →
+*User authentication settings → Set up*. App permissions: *Read*. Type of app: **Public client** (or
+*Confidential client* if you have a secret). Callback URI: the one below, type *Web*. Copy the
+**Client ID**.
+
+**Callback URI to set there:**
+
+```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/x/callback
 ```
 
-**The e-mail is the identity.** Whichever provider a person signs in with, the address it returns
-is their user id, so the same person through Google and through GitHub is one record with one set of
-bits. A provider that returns no e-mail (X, Instagram) is identified by its account id and will not
-merge with the others.
+**Details:** scope is `users.read`; the free developer tier is enough. X returns **no e-mail**, so an X
+visitor is identified by their account id and does not merge with the others.
 
-### Google
-
-Console: <https://console.cloud.google.com/apis/credentials> → **APIs & Services → Credentials**.
-*Create credentials → OAuth client ID → Web application*, and put the google callback above in
-*Authorized redirect URIs*. If the project has no consent screen yet, fill **OAuth consent screen**
-first (External, app name, your e-mail), otherwise the client cannot be created. Copy the client id
-and client secret. Scopes used: `openid email profile`, which need no review. In *Testing* mode only
-accounts you add as test users can sign in; *Publish app* opens it to anyone.
-
-### GitHub
-
-<https://github.com/settings/developers> → **OAuth Apps → New OAuth App**. Homepage URL: the site.
-Authorization callback URL: the github callback above. Copy **Client ID**, then
-**Generate a new client secret** (shown once). Scopes used: `read:user user:email`; the address comes
-from `/user/emails`, so a private address still resolves.
-
-### Microsoft
-
-<https://entra.microsoft.com> → **App registrations → New registration**. Supported account types:
-any organization and personal Microsoft accounts. Redirect URI: **Web** → the microsoft callback
-above. Then **Certificates & secrets → New client secret** — copy the secret **Value**, not the
-Secret ID, and note the expiry (24 months at most). The client id is on the app's Overview page.
-
-### Facebook
-
-<https://developers.facebook.com/apps> → **Create app** → type *Consumer*. Add product
-**Facebook Login → Settings**, put the facebook callback in *Valid OAuth Redirect URIs*, and enable
-*Client OAuth Login* and *Web OAuth Login*. App ID and App Secret are under **App settings → Basic**.
-The `email` field comes back only if the person granted it and their address is verified, and while
-the app is in *Development* mode only admins, developers and testers can sign in — switch to *Live*
-for the public. Facebook requires HTTPS, which the workers.dev address is.
-
-### Instagram
-
-Same portal → your app → add product **Instagram** → *API setup with Instagram login*. Add the
-instagram callback as the redirect URI, copy the **Instagram App ID** and **App Secret**. Scope used:
-`user_profile`. The Instagram login API does **not** return an e-mail, so those visitors are
-identified by account id and will not merge with their other accounts.
-
-### X (Twitter)
-
-<https://developer.x.com/en/portal/dashboard> → **Projects & Apps**. Turn on *OAuth 2.0* with
-*Public client* (no secret needed) or *Confidential client*. Redirect URI: the x callback above,
-type *Web*. Scope used: `users.read`. X does not give an e-mail either, so an X visitor is identified
-by account id. The free developer tier is enough for sign-in.
+**Check:** `/api/whoami` shows `"key":"twitter","enabled":true` — the key stays `twitter`, the variable
+is `X_CLIENT_ID`.
 
 ---
 
-## 3. Moderation
+## Chapter 7 — OpenAI moderation
 
-```bash
-wrangler secret put OPENAI_API_KEY
+**Set this one:**
+
+| Name | Value |
+| --- | --- |
+| `OPENAI_API_KEY` | a project key, starts `sk-` |
+
+**Where to get it:** <https://platform.openai.com/api-keys> → *Create new secret key* → copy it (shown
+once). A project key with no extra permissions is enough; moderation is a standard endpoint.
+
+**Details:** nothing to register, no redirect URI. The key is used only after the free local rules and
+the kick check, so an obvious violation costs nothing. The model is `omni-moderation-latest`. A
+violation it flags is enforced: the message is not posted, the author is kicked, and the crown is
+suspended until cleared. Without the key the gate still filters locally; it just cannot enforce the
+OpenAI verdict. Spending is capped by `MODERATION_DAILY_LIMIT` (chapter 9).
+
+**Check:** post an obviously abusive message from a test account; it should be refused rather than
+posted.
+
+---
+
+## Chapter 8 — The site's own settings (plain variables)
+
+These are **not secret**: type them as *Text* variables, no *Encrypt*. All four are optional — the
+Worker runs with the defaults.
+
+| Name | Default if absent | What it changes |
+| --- | --- | --- |
+| `SITE_TITLE` | `LaeGOS Connector` | title in the page and in the plugin manifest |
+| `BOT_NAME` | `Laegna SpiReason bot` | name of the always-verified bot account |
+| `PRESENCE_RINGS` | `600,3600,21600,86400` | presence rings in seconds: 10 min, 1 hour, 6 hours, 24 hours |
+| `MODERATION_DAILY_LIMIT` | `400` | paid moderation calls allowed per UTC day |
+| `PUBLIC_ORIGIN` | empty | set to `https://spireasonwebsiteconnector.tambetvali.workers.dev` so manifest and OpenAPI links are absolute |
+
+---
+
+## Chapter 9 — Checking the whole setup
+
+Open this in a browser:
+
+```
+https://spireasonwebsiteconnector.tambetvali.workers.dev/api/whoami
 ```
 
-From <https://platform.openai.com/api-keys> → *Create new secret key*.
+Each provider reports `enabled`, `hasId` and `hasSecret`, so the answer says exactly which half is
+missing. Then open `/chat` and reload: enabled providers get a glowing dot and sign you in on one tap;
+the rest stay grey with a tooltip naming the secret they need.
 
-Used only by the spam gate, and only **after** the local rules and the kick check, so an obvious
-violation costs nothing. Model: `omni-moderation-latest`. A violation it flags is enforced: the
-message is not posted, the author is kicked, and the crown is suspended until it is cleared. Without
-the key the gate still works locally; it simply cannot enforce the OpenAI verdict.
+Health of the whole Worker:
 
----
-
-## 4. Variables
-
-| Name | Default | What it does |
-| --- | --- | --- |
-| `SITE_TITLE` | `LaeGOS Connector` | Title in the page and the plugin manifest. |
-| `BOT_NAME` | `Laegna SpiReason bot` | Name of the always-verified bot account. |
-| `PRESENCE_RINGS` | `600,3600,21600,86400` | Presence rings in seconds: 10 minutes, 1 hour, 6 hours, 24 hours. |
-| `MODERATION_DAILY_LIMIT` | `400` | Paid moderation calls the gate may make per UTC day. |
-| `PUBLIC_ORIGIN` | empty | Absolute base for manifest and OpenAPI links. Set it to `https://spireasonwebsiteconnector.tambetvali.workers.dev` so other tools see full URLs. |
-
-Bindings, not variables — created by `wrangler.toml`, nothing to fill in:
-
-| Binding | Kind | Holds |
-| --- | --- | --- |
-| `REGISTRY` | Durable Object | users, bits, crowns, votes, reports, link books |
-| `CHAT` | Durable Object | messages, presence, rooms |
-| `SPAM` | Durable Object | gate rules, flags, daily moderation budget |
-| `ASSETS` | Static assets | everything under `public/` |
-
----
-
-## 5. Checking a configuration
-
-`GET /api/whoami` answers with each provider's state, so you can see which half is missing:
-
-```json
-{"id":null,"anonymous":true,"providers":[
-  {"key":"google","label":"Google","enabled":false,"hasId":false,"hasSecret":false},
-  {"key":"x","label":"X / Twitter","enabled":false,"hasId":false,"hasSecret":false}]}
 ```
-
-A provider is enabled when its id is present **and** its secret is present, or it is a public client
-(X). Reload `/chat` afterwards: the sign-in buttons light up.
-
-Other checks:
-
-```bash
-curl https://spireasonwebsiteconnector.tambetvali.workers.dev/api/health
-curl -X POST https://spireasonwebsiteconnector.tambetvali.workers.dev/mcp/view \
-  -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+https://spireasonwebsiteconnector.tambetvali.workers.dev/api/health
 ```
-
----
-
-## 6. Other hosts
-
-The same code runs on Node (`src/run.js`, `api/index.mjs`), where the variables differ:
-
-| Name | Used on | What it does |
-| --- | --- | --- |
-| `PORT` | Node | Port the server listens on. |
-| `STORE_DIR` | Node | Folder for the JSON-file store when no database is set. |
-| `DATABASE_URL` | Node | Postgres connection string, if you have one. |
-| `MONGODB_URI` | Node | MongoDB Atlas connection string, used when there is no Postgres. |
-| `MONGODB_DB` | Node | Database name for Atlas (default `laegos`). |
-| `PUBLIC_ORIGIN` | all | As above. |
-
-On Vercel there are no long-lived sockets: the chat falls back to `POST /api/post` and
-`GET /api/messages`, and state is kept in memory per instance, so it resets on a cold start.
-Cloudflare is the host where the chat is real.

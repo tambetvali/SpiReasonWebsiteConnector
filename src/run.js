@@ -4,7 +4,9 @@
 // store. That keeps one implementation of the rules and two ways to run it.
 //
 //   DATABASE_URL   postgres://…        (Render Postgres, Neon, Supabase)
-//   MONGODB_URI    mongodb+srv://…     (MongoDB Atlas) — used when DATABASE_URL is absent
+//   MONGODB_URI    mongodb+srv://…     (MongoDB Atlas) — the store that survives restarts; wins over
+//   MONGODB_DB     laegos              the database name inside Atlas
+//   DATABASE_URL   postgres://…        used when MONGODB_URI is absent
 //   STORE_DIR      ./data              (no database configured: JSON files on disk)
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -63,24 +65,24 @@ class MongoCollection {
     return doc ? doc.v : fallback;
   }
   async write(name, value) {
-    await this.db.collection("kv").updateOne({ _id: name }, { $set: { v: value } }, { upsert: true });
+    await this.db.collection("kv").updateOne({ _id: name }, { $set: { v: value, updatedAt: new Date() } }, { upsert: true });
   }
 }
 
-async function openCollection(env) {
-  if (env.DATABASE_URL) {
+// A database is the difference between a demo and a site: with one, chats, registered pages and
+// profiles survive a restart, a redeploy and a cold start. Atlas is the free one that never expires.
+export async function openCollection(env) {
+  if (env.MONGODB_URI) {
     const { default: pg } = await import("pg");
     const pool = new pg.Pool({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
     console.log("[store] postgres");
     return new PgCollection(pool);
   }
-  if (env.MONGODB_URI) {
-    const { MongoClient } = await import("mongodb");
-    const client = new MongoClient(env.MONGODB_URI);
-    await client.connect();
-    const db = client.db(env.MONGODB_DB || "laegos");
-    console.log("[store] mongodb atlas:", env.MONGODB_DB || "laegos");
-    return new MongoCollection(db);
+  if (env.DATABASE_URL) {
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
+    console.log("[store] postgres");
+    return new PgCollection(pool);
   }
   console.log("[store] json files in", env.STORE_DIR || "./data");
   return new JsonFile(env.STORE_DIR || "./data");

@@ -25,7 +25,42 @@ enforced OpenAI moderation need values.
 
 ---
 
+## Chapter 0 — MongoDB Atlas (the database)
+
+This is the store that keeps chats, registered pages and repos, profiles and link books **across
+restarts**. Without it the Node/Vercel deployment keeps state in memory and loses it on a cold start.
+The Cloudflare deployment keeps its own SQLite Durable Objects and does not need this.
+
+**Set these two:**
+
+| Name | Value |
+| --- | --- |
+| `MONGODB_URI` | `mongodb+srv://user:password@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority` |
+| `MONGODB_DB` | `laegos` (optional; this is the default) |
+
+**Where to get them:** <https://cloud.mongodb.com> → create a free account → *Create* a cluster,
+choose **M0 Free** (512 MB, no card, never expires) → *Database Access* → *Add New Database User*,
+pick **Password** authentication, write the user and password down → *Network Access* → *Add IP
+Address* → **Allow access from anywhere** `0.0.0.0/0` (a serverless host has no fixed address) →
+*Database → Connect → Drivers* and copy the connection string, replacing `<password>` with the one
+you wrote down.
+
+**Details:** the store keeps everything under one `kv` collection with an `updatedAt` stamp, so a
+single document per area (`chat`, `links`, `registry`) is readable in the Atlas browser. Chats, the
+registered pages and their summaries, profiles and link books all live there. Put this on the host
+that runs `src/run.js` (Render, a VPS, Vercel) as `MONGODB_URI`; on Cloudflare the equivalent is the
+Durable Object SQLite, which needs nothing.
+
+**Check:** start the server and read its first log line — `[store] mongodb atlas: laegos`. With no
+`MONGODB_URI` it says `[store] json files in ./data` instead.
+
+---
+
 ## Chapter 1 — Google
+
+> Google asks for a phone number for verification on new accounts. Without a phone, use **GitHub**
+> (chapter 2) or **Microsoft** (chapter 3) as the first sign-in: neither needs one. Nothing else on
+> this page depends on Google.
 
 **Set these two:**
 
@@ -242,8 +277,9 @@ https://spireasonwebsiteconnector.tambetvali.workers.dev/api/whoami
 ```
 
 Each provider reports `enabled`, `hasId` and `hasSecret`, so the answer says exactly which half is
-missing. Then open `/chat` and reload: enabled providers get a glowing dot and sign you in on one tap;
-the rest stay grey with a tooltip naming the secret they need.
+missing. Then open `/chat` and reload: **only registered providers are offered** — an unregistered one
+does not appear at all, neither grey nor disabled. When none is registered the chat says so in one
+line instead of showing dead buttons.
 
 Health of the whole Worker:
 

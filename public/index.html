@@ -86,6 +86,15 @@
     border: 1px solid var(--line); border-radius: 12px; display: block; background: var(--paper); }
   @media (max-width: 960px) { #chatFrame, #roomFrame { height: 70vh; } }
   .frame-wrap { display: flex; flex-direction: column; min-height: 0; }
+  .archive-wrap { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .archive-wrap { grid-template-columns: 1fr; } }
+  #archiveChunks { display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow-y: auto; }
+  #archiveChunks button { text-align: left; justify-content: flex-start; }
+  #archiveChunks button.on { border-color: var(--accent); color: var(--accent); }
+  #archiveBody .msg { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+  #archiveBody .msg .who { font-weight: 600; font-size: 13px; }
+  #archiveBody .msg .when { color: var(--muted); font-size: 11px; margin-left: 6px; }
+  #linkProgress { font-variant-numeric: tabular-nums; }
   .hint { color: var(--muted); font-size: 13px; }
   dialog { border: 1px solid var(--line); border-radius: 14px; padding: 18px; max-width: 560px; background: var(--paper); color: var(--ink); }
   .book { border-top: 1px solid var(--line); padding: 8px 0; }
@@ -161,6 +170,7 @@
   <button role="tab" aria-selected="false" data-tab="channels">Chat &amp; channels</button>
   <button role="tab" aria-selected="false" data-tab="catalog">Catalog</button>
   <button role="tab" aria-selected="false" data-tab="links">Links</button>
+  <button role="tab" aria-selected="false" data-tab="archive">Archive</button>
   <button role="tab" aria-selected="false" data-tab="plugins">Plugins</button>
 </nav>
 
@@ -251,7 +261,26 @@
       <input type="text" id="scanUrl" placeholder="https://…" style="min-width:280px" />
       <button class="bit" id="scanBtn">Scan &amp; register</button>
     </div>
+    <div class="row" style="margin-bottom:8px">
+      <input type="text" id="linkSearch" placeholder="Search a summary, or any word inside a page…" style="min-width:320px" />
+      <button class="bit" id="linkSearchBtn">Search</button>
+    </div>
+    <div class="meta" id="linkProgress" aria-live="polite"></div>
     <div id="linkList" class="hint">No links registered yet.</div>
+  </section>
+
+  <section class="panel" data-panel="archive">
+    <h2>Archive</h2>
+    <p class="hint">A message older than a day leaves the live room and joins its day here, in chunks of fifty. Nothing is lost; the room stays light.</p>
+    <div class="row" style="margin-bottom:10px">
+      <select id="archiveRoom"><option value="lobby">lobby</option><option value="c-laegna">c-laegna</option>
+        <option value="c-links">c-links</option><option value="c-help">c-help</option></select>
+      <span class="meta" id="archiveMeta"></span>
+    </div>
+    <div class="archive-wrap">
+      <div id="archiveChunks" class="hint">Loading…</div>
+      <div id="archiveBody"></div>
+    </div>
   </section>
 
   <section class="panel" data-panel="plugins">
@@ -389,10 +418,11 @@ function hexHtml(u) {
 }
 
 async function loadProviders() {
-  const list = await api("/api/providers");
-  $("#providers").innerHTML = list.map((p) =>
-    `<button ${p.enabled ? "" : "disabled"} onclick="location.href='/auth/${p.key}'" title="${p.enabled ? "Sign in with " + p.label : "Not configured yet"}">${p.label}</button>`
-  ).join("");
+  const list = (await api("/api/providers")).filter((p) => p.enabled);
+  // Only what is registered is shown: an absent provider is not a grey button, it is no button.
+  $("#providers").innerHTML = list.length
+    ? list.map((p) => `<button onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}">${p.label}</button>`).join("")
+    : `<span class="meta">Sign-in is not open yet: no provider is registered.</span>`;
 }
 
 async function loadCatalog() {
@@ -581,6 +611,8 @@ function showTab(name) {
   document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll(".panel").forEach((p) => p.dataset.active = String(p.dataset.panel === name));
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  if (name === "archive") loadArchive();
+  if (name === "links") loadLinks($("#linkSearch").value.trim());
 }
 $("#tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -645,9 +677,16 @@ $("#newRoom").onclick = async () => {
 };
 
 // ---- links with thumbnails and summaries
-async function loadLinks() {
-  const data = await api("/api/links");
-  const all = (data.others || []).concat(data.mine || []);
+async function loadLinks(q = "") {
+  const data = await api("/api/links", q ? { q } : undefined);
+  // A search reads the summary and every word inside the page; no search lists everything.
+  const all = q ? (data.found || []) : (data.others || []).concat(data.mine || []);
+  const p = data.progress || {};
+  if ($("#linkProgress")) {
+    $("#linkProgress").textContent = p.total
+      ? `${p.total} registered · ${p.summarized} summarized · ${p.pending} waiting · ${p.failed} unreadable`
+      : "";
+  }
   if (!all.length) { $("#linkList").textContent = "No links registered yet. Scan one above."; return; }
   $("#linkList").innerHTML = all.map((l) => {
     const boring = Number(l.flags || 0) & 8;
@@ -665,6 +704,44 @@ async function loadLinks() {
   }).join("");
 }
 
+$("#linkSearchBtn").onclick = () => loadLinks($("#linkSearch").value.trim());
+$("#linkSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") loadLinks($("#linkSearch").value.trim()); });
+
+// The slow half runs on its own, a few pages per tick, so summaries fill in while you read.
+async function summarizeTick() {
+  try {
+    const res = await api("/api/links/summarize", { count: 3 });
+    if (res && res.progress && $("#linkProgress")) {
+      $("#linkProgress").textContent =
+        `${res.progress.total} registered · ${res.progress.summarized} summarized · ${res.progress.pending} waiting · ${res.progress.failed} unreadable`;
+    }
+    if (res && res.done && res.done.length) loadLinks($("#linkSearch").value.trim());
+  } catch { /* signed off: the list still reads */ }
+}
+
+// ---- archive
+let archiveRoom = "lobby";
+async function loadArchive(chunkId) {
+  try {
+    const data = await api("/api/archive", { room: archiveRoom, chunk: chunkId });
+    const chunks = data.chunks || [];
+    if ($("#archiveMeta")) $("#archiveMeta").textContent = chunks.length
+      ? `${chunks.reduce((n, c) => n + c.count, 0)} messages in ${chunks.length} chunks` : "nothing archived yet";
+    $("#archiveChunks").innerHTML = chunks.map((c) =>
+      `<button class="bit ${data.chunk && data.chunk.id === c.id ? "on" : ""}" data-archive="${escapeHtml(c.id)}">
+        ${escapeHtml(c.day)} · #${c.index + 1} <span class="meta">${c.count}</span></button>`).join("")
+      || `<span class="hint">No day has a full day behind it yet.</span>`;
+    const msgs = (data.chunk && data.chunk.messages) || [];
+    $("#archiveBody").innerHTML = msgs.map((m) => `<div class="msg">
+      <span class="who">${escapeHtml(m.display || "Anonymous")}</span>
+      <span class="when">${new Date(m.createdAt).toLocaleString()}</span><br />${escapeHtml(m.body || "")}</div>`).join("")
+      || `<span class="hint">Pick a chunk.</span>`;
+  } catch {
+    $("#archiveChunks").textContent = "The archive is not answering right now.";
+  }
+}
+$("#archiveRoom").onchange = () => { archiveRoom = $("#archiveRoom").value; loadArchive(); };
+
 $("#scanBtn").onclick = async () => {
   const url = $("#scanUrl").value.trim();
   if (!url) return;
@@ -674,6 +751,7 @@ $("#scanBtn").onclick = async () => {
   if (res && res.error) { alert(res.error); return; }
   $("#scanUrl").value = "";
   loadLinks();
+  if (name === "archive") loadArchive();
 };
 
 // ---- plugin cards: what integrates with this connector, and what to download.
@@ -740,10 +818,19 @@ document.addEventListener("click", async (e) => {
     $("#endpointDialog").showModal();
     return;
   }
+  const arch = e.target.closest("[data-archive]");
+  if (arch) { loadArchive(arch.dataset.archive); return; }
   const det = e.target.closest("[data-link]");
   if (det) {
     const data = await api("/api/links");
-    const all = (data.others || []).concat(data.mine || []);
+    // A search reads the summary and every word inside the page; no search lists everything.
+  const all = q ? (data.found || []) : (data.others || []).concat(data.mine || []);
+  const p = data.progress || {};
+  if ($("#linkProgress")) {
+    $("#linkProgress").textContent = p.total
+      ? `${p.total} registered · ${p.summarized} summarized · ${p.pending} waiting · ${p.failed} unreadable`
+      : "";
+  }
     const link = all.find((l) => l.id === det.dataset.link);
     if (link) alert(`${link.title || link.url}\n\n${link.docstring || link.summary || ""}`);
   }
@@ -756,6 +843,8 @@ $("#verboseToggle").onclick = (e) => {
 
 showTab(location.hash.slice(1) || "home");
 loadProviders(); loadMe(); loadCatalog(); loadBooks(); loadPresence(); loadTrusted(); loadRooms(); loadLinks(); loadPlugins();
+// Summaries appear over time, three pages a tick, without ever holding up the list.
+setInterval(summarizeTick, 45000);
 </script>
 </body>
 </html>

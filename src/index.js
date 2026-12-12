@@ -17,6 +17,7 @@ import { ROOM_KINDS, roomId, canReadRoom, canWriteRoom, canCreateRoom } from "./
 import { extractLinks } from "./links.js";
 import { ownView, ecosystemBrief } from "./ecosystem.js";
 import { scanLink, linkId } from "./scanner.js";
+import { searchRecords, progress, summarizeBatch, indexRecord, archiveChunks } from "./catalog.js";
 
 export { Registry, ChatRoom, SpamGate };
 
@@ -101,11 +102,21 @@ async function roomsOf(env) {
   return DEFAULT_ROOMS;
 }
 
-async function addLink(env, { url, owner, collection = "default", visibility = "public" }) {
+// Fast registration: the link is known the moment it is seen. Its page is read later, by the
+// slow pass, so a slow site never holds up the list.
+async function addLink(env, { url, owner, collection = "default", visibility = "public", scan = false }) {
   const links = await reg(env, "/links", {});
   const id = linkId(url);
   if (links[id]) return links[id];
-  const record = await scanLink(url, { owner, collection, visibility });
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* not a URL */ }
+  const record = {
+    id, url, host, kind: "web", owner, collection, visibility,
+    title: url, docstring: "", summary: "", text: "", thumbnail: "", index: [],
+    state: "pending", fetched_at: 0, registered_at: Date.now(),
+  };
+  if (scan) Object.assign(record, await scanLink(url, { owner, collection, visibility }), { state: "ready" });
+  record.index = indexRecord(record);
   links[record.id] = record;
   await reg(env, "/links/save", { links });
   return record;
@@ -367,10 +378,32 @@ export default {
           // ---- link collections: register, scan, summarize, list
           case "/api/links": {
             const links = await reg(env, "/links", {});
-            const list = Object.values(links || {});
-            const mine = me ? list.filter((l) => l.owner === me) : [];
-            const others = list.filter((l) => l.owner !== me && l.visibility !== "private");
-            return json({ mine, others });
+            const all = Object.values(links || {});
+            const mine = me ? all.filter((l) => l.owner === me) : [];
+            const others = all.filter((l) => l.owner !== me && l.visibility !== "private");
+            const visible = [...mine, ...others];
+            // q searches the summary, the docstring, the title and any word inside the text.
+            const found = body.q ? searchRecords(visible, body.q, { limit: body.limit || 50, host: body.host || null })
+              : visible.slice(0, body.limit || 100);
+            return json({ mine, others, found, progress: progress(visible), q: body.q || "" });
+          }
+          // The slow half: summarize a few pages per call, so summaries appear over time and no
+          // request ever waits on a slow site.
+          case "/api/links/summarize": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const links = await reg(env, "/links", {});
+            const records = Object.values(links || {}).filter((l) => l.owner === session.id || l.visibility !== "private");
+            const done = await summarizeBatch(records, scanLink, { count: Math.min(Number(body.count) || 5, 10) });
+            await reg(env, "/links/save", { links });
+            return json({ done, progress: progress(records) });
+          }
+          // The archive: messages older than a day, in chunks a page can show.
+          case "/api/archive": {
+            const raw = await chatApi(env, "/history", { room: body.room || "lobby", window: 30 * 86400, hideFlags: true });
+            const list = Array.isArray(raw) ? raw : (raw.messages || []);
+            const chunks = archiveChunks(list);
+            const chunk = body.chunk ? chunks.find((c) => c.id === body.chunk) : chunks[0];
+            return json({ chunks: chunks.map(({ messages, ...meta }) => meta), chunk: chunk || null });
           }
           case "/api/links/add": {
             if (!session) return json({ error: "sign in first" }, 401);

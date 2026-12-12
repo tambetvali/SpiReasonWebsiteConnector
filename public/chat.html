@@ -214,15 +214,14 @@ function anonName() {
 function renderSignIn(providers) {
   const bar = $("#signinButtons");
   if (!bar) return;
-  bar.innerHTML = providers.map((p) => p.enabled
-    ? `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`
-    : `<button type="button" disabled title="Needs ${p.key.toUpperCase()}_CLIENT_ID and _SECRET as Worker secrets">${p.label}</button>`).join("");
-  // Nothing configured is not a dead end: say what is missing, once, in the hint line.
-  const missing = providers.filter((p) => !p.enabled).length;
+  // Only what is registered is offered: a provider with no keys is absent, not grey.
+  const ready = providers.filter((p) => p.enabled);
+  bar.innerHTML = ready.map((p) =>
+    `<button type="button" onclick="location.href='/auth/${p.key}'" title="Sign in with ${p.label}"><span class="dot"></span>${p.label}</button>`).join("");
   const hint = document.querySelector("#signin .hint");
-  if (hint) hint.textContent = missing === providers.length
-    ? "Sign in to speak. No provider is configured yet: add GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (and the others) as Worker secrets, then reload."
-    : "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you.";
+  if (hint) hint.textContent = ready.length
+    ? "Sign in to speak — one tap, no form. Your e-mail is the identity: the same address through any provider is you."
+    : "Sign in to speak. No provider is registered on this site yet, so the chat is read-only for visitors; a sign-in appears here as soon as one is added.";
 }
 
 function query() {

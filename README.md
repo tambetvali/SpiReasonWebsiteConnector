@@ -155,6 +155,18 @@ Downloaders: `/api/plugin/manifest` (what this offers, including the iframe snip
 Set `PUBLIC_ORIGIN` to the service URL so the manifest and OpenAPI documents carry absolute
 links. Storage: `DATABASE_URL` (Postgres) or `MONGODB_URI` (Atlas), else JSON files on disk.
 
+## Live
+
+**https://spireasonwebsiteconnector.vercel.app** — the production deployment (Vercel, `main`).
+
+Paste this on spireason.neocities.org, where the applet should stand:
+
+```html
+<iframe src="https://spireasonwebsiteconnector.vercel.app/embed" title="LaeGOS Connector"
+  style="width:100%;height:40vh;min-height:280px;max-height:420px;border:1px solid #4a3a1e;border-radius:12px;background:#101a2e"
+  loading="lazy" referrerpolicy="no-referrer"></iframe>
+```
+
 ## Deploying to Vercel
 
 `vercel.json` and `api/index.mjs` make the whole connector one serverless function: every route,

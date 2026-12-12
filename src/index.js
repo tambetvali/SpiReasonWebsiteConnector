@@ -23,6 +23,49 @@ function registry(env) {
 function chat(env) {
   return env.CHAT.get(env.CHAT.idFromName("lobby"));
 }
+function publicOrigin(request, env) {
+  const fixed = env.PUBLIC_ORIGIN;
+  if (fixed) return String(fixed).replace(/\/$/, "");
+  const url = new URL(request.url);
+  const proto = request.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
+  return `${proto}://${host}`;
+}
+
+function openapiDocument(origin) {
+  const jsonBody = (schema) => ({ "application/json": { schema } });
+  return {
+    openapi: "3.1.0",
+    info: { title: "LaeGOS Connector", version: "1.0.0",
+      description: "Read the catalog, links and rooms; write with a session." },
+    servers: [{ url: origin }],
+    paths: {
+      "/api/catalog": { get: { operationId: "listUsers", summary: "Visible users with their six-bit status",
+        parameters: [
+          { name: "axis", in: "query", schema: { type: "string", enum: ["strength", "trust", "verified", "interesting"] } },
+          { name: "direction", in: "query", schema: { type: "string", enum: ["asc", "desc"] } },
+        ],
+        responses: { 200: { description: "Users", content: jsonBody({ type: "object" }) } } } },
+      "/api/links": { get: { operationId: "listLinks", summary: "Registered links with summaries and thumbnails",
+        responses: { 200: { description: "Links", content: jsonBody({ type: "object" }) } } } },
+      "/api/rooms": { get: { operationId: "listRooms", summary: "Public rooms, channels and private chats",
+        responses: { 200: { description: "Rooms", content: jsonBody({ type: "array", items: { type: "object" } }) } } } },
+      "/api/messages": { get: { operationId: "readMessages", summary: "Messages of one room",
+        parameters: [{ name: "room", in: "query", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Messages", content: jsonBody({ type: "array", items: { type: "object" } }) } } } },
+      "/api/post": { post: { operationId: "postMessage", summary: "Post a message (needs a session)",
+        requestBody: { content: jsonBody({ type: "object", required: ["room", "body"],
+          properties: { room: { type: "string" }, body: { type: "string" } } }) },
+        responses: { 200: { description: "Saved message", content: jsonBody({ type: "object" }) } } } },
+      "/api/profile": { post: { operationId: "setProfile", summary: "Change your own profile (needs a session)",
+        responses: { 200: { description: "The saved profile", content: jsonBody({ type: "object" }) } } } },
+      "/api/plugin/manifest": { get: { operationId: "getManifest", summary: "What this connector offers",
+        responses: { 200: { description: "Manifest", content: jsonBody({ type: "object" }) } } } },
+    },
+    components: { securitySchemes: { session: { type: "apiKey", in: "cookie", name: "laegos_session" } } },
+  };
+}
+
 async function reg(env, path, body) {
   // A route name rather than a URL, so a Node store can answer it without parsing a URL.
   const res = await registry(env).fetch({ method: "POST", url: `https://registry${path}`,
@@ -30,7 +73,9 @@ async function reg(env, path, body) {
   return res.json();
 }
 async function chatApi(env, path, body) {
-  const res = await chat(env).fetch(`https://chat${path}`, { method: "POST", body: JSON.stringify(body || {}) });
+  // A route name, as with the registry: both hosts answer it without parsing a URL.
+  const res = await chat(env).fetch({ method: "POST", url: `https://chat${path}`,
+    json: async () => body || {} });
   return res.json();
 }
 
@@ -99,6 +144,30 @@ export default {
             return json(ownView(user));
           }
           case "/api/ecosystem": return json(ecosystemBrief());
+          // ---- plugin downloaders: a manifest an AI can read, an OpenAPI for the API-style
+          // providers, and the MCP endpoint itself for the ones that speak MCP.
+          case "/api/plugin/manifest": {
+            const origin = publicOrigin(request, env);
+            return json({
+              name: "LaeGOS Connector",
+              version: "1.0.0",
+              description: "Catalog, link books and live chat for Laegna and SpiReason, with a six-bit I Ching status.",
+              homepage: origin,
+              logo: `${origin}/img/laegna.png`,
+              icon: `${origin}/img/laegna-small.png`,
+              auth: { type: "oauth2", providers: providerList(env).map((p) => p.key) },
+              mcp: {
+                view: { url: `${origin}/mcp/view`, auth: "none", tools: ["get_main_links", "ecosystem_brief", "list_links", "get_link", "list_users", "get_user", "list_rooms", "read_messages", "presence"] },
+                edit: { url: `${origin}/mcp/edit`, auth: "bearer", tools: ["set_status", "set_bits", "report", "hide_flags", "set_visibility", "post_message"] },
+              },
+              openapi: `${origin}/api/plugin/openapi.json`,
+              embedding: { iframe: `<iframe src="${origin}/embed" width="100%" height="640" style="border:1px solid #4a3a1e;border-radius:12px" title="LaeGOS Connector"></iframe>` },
+            });
+          }
+          case "/api/plugin/openapi.json": {
+            const origin = publicOrigin(request, env);
+            return json(openapiDocument(origin));
+          }
           case "/api/catalog": return json(await reg(env, "/list", { viewer: me, ...body }));
           case "/api/user": return json(await reg(env, "/user", body));
           case "/api/profile": {
@@ -206,7 +275,33 @@ export default {
             return json(await res.json());
           }
           case "/api/presence": {
-            return json(await chatApi(env, "/presence", { ...body, viewer: me }));
+            // The chat answers with counts and ages; the page wants people, so it names them
+            // from the catalog and groups them into the same rings.
+            const raw = await chatApi(env, "/presence", { ...body, viewer: me });
+            const users = await reg(env, "/list", { viewer: me, hideFlags: true });
+            const byId = new Map((users.users || []).map((u) => [u.id, u]));
+            const groups = { now: [], "10m": [], "1h": [], "6h": [], "24h": [] };
+            const seen = new Set();
+            for (const person of raw.online || []) {
+              const user = person.user ? byId.get(person.user) : null;
+              if (person.user && !user) continue;             // hidden from this viewer
+              if (person.user && seen.has(person.user)) continue;
+              if (person.user) seen.add(person.user);
+              const row = user || { id: null, display: "anonymous", anonymous: true, age: person.age };
+              if (person.age <= 600) groups.now.push(row);
+              if (person.age <= 3600) groups["10m"].push(row);
+              if (person.age <= 21600) groups["1h"].push(row);
+              if (person.age <= 86400) groups["6h"].push(row);
+              groups["24h"].push(row);
+            }
+            return json({ rings: raw.rings || null, counts: raw, groups });
+          }
+          case "/api/trusted": {
+            // People the viewer trusts, minus anyone who banned the viewer for suspicion or violation.
+            const users = await reg(env, "/list", { viewer: me, hideFlags: false });
+            const mine = me ? await reg(env, "/banned", { id: me }) : [];
+            const list = (users.users || []).filter((u) => (u.bits & 4) && !mine.includes(u.id));
+            return json({ users: list });
           }
 
           // ---- link collections: register, scan, summarize, list

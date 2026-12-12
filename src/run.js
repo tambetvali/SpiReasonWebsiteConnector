@@ -88,6 +88,17 @@ async function openCollection(env) {
 
 // ---------------------------------------------------------------- the registry
 
+// "https://registry/gate" -> "/gate"; "https://registry" -> "/". One route name for both hosts.
+function routeName(request, ...prefixes) {
+  let path = new URL(request.url).pathname || "/";
+  for (const prefix of prefixes) {
+    const head = `/${prefix}`;
+    if (path === head) return "/";
+    if (path.startsWith(head + "/")) return path.slice(head.length);
+  }
+  return path;
+}
+
 export class NodeRegistry {
   constructor(col) { this.col = col; this.ready = this.seed(); }
 
@@ -112,7 +123,7 @@ export class NodeRegistry {
 
   async fetch(request) {
     // A route name, not a URL: scripts and the web layer pass "/user" and friends.
-    const path = typeof request === "string" ? request : new URL(request.url).pathname.replace(/^\/+(registry|chat|gate)(?=\/)/, "");
+    const path = typeof request === "string" ? request : routeName(request, "registry");
     const body = request && request.method === "POST" ? await request.json().catch(() => ({})) : {};
     switch (path) {
       case "/ensure-bot": return this.json({ ok: true });
@@ -276,7 +287,19 @@ export class NodeChat {
 
   async save(state) { await this.col.write("chat", state); }
 
-  async fetch(request) { return new Response("upgrade required", { status: 426 }); }
+  // The web layer asks this class for room data over HTTP; sockets are a separate path.
+  async fetch(request) {
+    const path = typeof request === "string" ? request : routeName(request, "chat");
+    const body = request && request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    const state = await this.state();
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    switch (path) {
+      case "/presence": return json(this.presence(state, body.room || "lobby"));
+      case "/history": return json(await this.history(body.room || "lobby", body));
+      case "/rooms": return json(state.rooms || []);
+      default: return json({ error: "unknown chat route", path }, 404);
+    }
+  }
 
   attach(ws, { room, user, display }) {
     const sid = newId("s");
@@ -357,9 +380,9 @@ export class NodeChat {
 export class NodeGate {
   constructor(env) { this.env = env; }
   async fetch(request) {
-    const url = new URL(request.url);
-    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-    if (url.pathname === "/check") {
+    const path = typeof request === "string" ? request : routeName(request, "gate");
+    const body = request && request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    if (path === "/check") {
       const text = String(body.text || "");
       const linky = (text.match(/https?:\/\//g) || []).length;
       const shouty = text.length > 12 && text === text.toUpperCase();
@@ -381,7 +404,8 @@ const TYPES = {
 };
 
 async function serveStatic(pathname) {
-  const rel = pathname === "/" ? "index.html" : pathname === "/chat" ? "chat.html" : pathname.replace(/^\//, "");
+  const aliases = { "/": "index.html", "/chat": "chat.html", "/embed": "embed.html", "/embed/": "embed.html" };
+  const rel = aliases[pathname] || pathname.replace(/^\//, "");
   const path = join(PUBLIC, rel);
   if (!path.startsWith(PUBLIC) || !existsSync(path)) return null;
   const ext = path.slice(path.lastIndexOf("."));

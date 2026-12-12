@@ -108,3 +108,49 @@ Providers without secrets are listed but disabled, so the site stays whole.
 <iframe src="https://<worker>/chat" style="width:100%;height:640px;border:0"
         title="LaeGOS Connector chat" loading="lazy"></iframe>
 ```
+
+## Tabs on the site
+
+| Tab | What it holds |
+| --- | --- |
+| **Home** | Online users and the chat, side by side but separate |
+| **Online** | Everyone online now, 10 minutes, 1 hour, 6 hours, 24 hours, each with a History button |
+| **Trusted** | People you trust who have not banned you through suspicion or violation |
+| **Chat & channels** | Public rooms, private chats and channels; a channel's owner adds topics inside it |
+| **Catalog** | Profiles with their hexagram, ordering, votes and reports; Verbose View reveals boring entries |
+| **Links** | Registered links with summary and drawn thumbnail; Notion source, Notaku reader copy |
+| **Plugins** | The two MCP endpoints, a manifest and an OpenAPI document to download |
+
+## Pluglet for spireason.neocities.org
+
+Paste this where the applet should stand. It stays inside 40% of the viewport height, and the
+online list and the chat are two separate panes, never one mixed block:
+
+```html
+<iframe
+  src="https://YOUR-SERVICE.onrender.com/embed"
+  title="LaeGOS Connector"
+  style="width:100%;height:40vh;min-height:280px;max-height:420px;border:1px solid #4a3a1e;border-radius:12px;background:#101a2e"
+  loading="lazy" referrerpolicy="no-referrer"></iframe>
+```
+
+Inside the pluglet: the online list on the left (with a filter box), the chat on the right. The
+full site is one link away in the pluglet's own header.
+
+## Connecting an AI to it
+
+| Provider | How | View | Edit |
+| --- | --- | --- | --- |
+| ChatGPT | Settings → Connectors → Add custom connector, URL `/mcp/view` | yes | with a bearer token |
+| Microsoft Copilot | Copilot Studio → Tools → MCP server | yes | — |
+| Claude | Settings → Connectors → Add custom connector | yes | yes |
+| Any MCP client | JSON-RPC: `initialize`, `tools/list`, `tools/call` | yes | yes |
+
+Downloaders: `/api/plugin/manifest` (what this offers, including the iframe snippet) and
+`/api/plugin/openapi.json` (the HTTP API as OpenAPI 3.1, for providers that take a spec).
+
+## Hosting on Render
+
+`render.yaml` describes a free web service and a cron job that scans links every six hours.
+Set `PUBLIC_ORIGIN` to the service URL so the manifest and OpenAPI documents carry absolute
+links. Storage: `DATABASE_URL` (Postgres) or `MONGODB_URI` (Atlas), else JSON files on disk.

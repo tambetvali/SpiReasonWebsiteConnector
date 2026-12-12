@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LaeGOS Connector — pluglet</title>
+<meta name="theme-color" content="#101a2e" />
+<link rel="icon" type="image/png" href="/img/laegna-small.png" />
+<style>
+  /* The pluglet lives inside someone else's page: it owns nothing but its own box, and it
+     never grows past 40% of the viewport height. Two panes side by side, each scrolling. */
+  :root {
+    --ink: #f2e6c8; --paper: #101a2e; --muted: #b9a878; --line: #4a3a1e;
+    --yang: #e8c76a; --yin: #4a5470; --ok: #8fd3a8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--paper); color: var(--ink); font: 14px/1.5 ui-serif, Georgia, serif;
+         display: flex; flex-direction: column; height: 100%; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line);
+           background: linear-gradient(180deg, #16233c, transparent); flex: 0 0 auto; }
+  header img { width: 18px; height: auto; }
+  header b { font-size: 13px; letter-spacing: .04em; color: var(--yang); }
+  header .spacer { flex: 1; }
+  header a { color: var(--muted); font-size: 12px; text-decoration: none; }
+  main { display: grid; grid-template-columns: 220px 1fr; gap: 1px; background: var(--line); flex: 1 1 auto; min-height: 0; }
+  @media (max-width: 620px) { main { grid-template-columns: 1fr; } #here { display: none; } }
+  section { background: var(--paper); overflow: auto; min-height: 0; padding: 8px 10px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 0 0 6px; }
+  .who { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; }
+  .dot.faint { background: var(--yin); }
+  .lines { display: inline-flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+  .line { width: 14px; height: 2px; background: var(--yang); }
+  .line.yin { background: linear-gradient(90deg, var(--yin) 0 5px, transparent 5px 9px, var(--yin) 9px 14px); }
+  #chat { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
+  #ask { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: #16233c;
+         color: var(--ink); padding: 4px 8px; width: 100%; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="/img/laegna-small.png" alt="" width="18" />
+  <b>LaeGOS Connector</b>
+  <span class="spacer"></span>
+  <a href="/" target="_blank" rel="noopener">Full site &#8599;</a>
+</header>
+<main>
+  <section id="here">
+    <h2>Online</h2>
+    <div id="people" class="hint">Loading…</div>
+    <h2 style="margin-top:10px">Show me</h2>
+    <input id="ask" type="search" placeholder="filter names…" />
+    <div id="rings" class="hint"></div>
+  </section>
+  <section id="talk" style="padding:0">
+    <iframe id="chat" src="/chat" title="LaeGOS Connector chat"></iframe>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+
+function lines(hex) {
+  return `<span class="lines">${hex.lines.slice(0, 6).reverse()
+    .map((l) => `<span class="line ${l.solid ? "" : "yin"}"></span>`).join("")}</span>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function load() {
+  const res = await fetch("/api/presence", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const data = await res.json();
+  const now = (data.groups && (data.groups.now || [])) || [];
+  const recent = (data.groups && (data.groups["10m"] || [])) || [];
+  const filter = $("#ask").value.trim().toLowerCase();
+  const show = (list, live) => list
+    .filter((u) => !filter || String(u.display || u.id || "").toLowerCase().includes(filter))
+    .map((u) => `<div class="who"><span class="dot ${live ? "" : "faint"}"></span>${u.hexagram ? lines(u.hexagram) : ""}
+      <span>${escapeHtml(u.display || u.id || "anonymous")}</span></div>`).join("");
+  const nowHtml = show(now, true);
+  const recentHtml = show(recent, false);
+  $("#people").innerHTML = nowHtml || `<div class="hint">Nobody here this minute.</div>`;
+  $("#rings").innerHTML = (recentHtml ? `<div class="hint" style="margin-top:6px">Last 10 minutes</div>${recentHtml}` : "");
+}
+
+$("#ask").addEventListener("input", load);
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

@@ -4,7 +4,35 @@
 
 const PROTOCOL = "2025-06-18";
 
+import { getMainLinks, ecosystemBrief } from "./ecosystem.js";
+
 const TOOLS_VIEW = [
+  {
+    name: "get_main_links",
+    description: "The Laegna/SpiReason ecosystem's own three primary links (home, collections, studybook) and the special two (symbolics, licence), in the same shape as lagos-mcp.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "ecosystem_brief",
+    description: "What this connector is, its two modes (view without login, edit with a login), its conventions, and the rule about Notion sources versus Notaku readers.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_links",
+    description: "Registered links with their summaries and thumbnails. Notion sources carry the Notaku reader link as the user's alternative.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        verbose: { type: "boolean", description: "Include boring and suspicious links (default false)." },
+        owner: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "get_link",
+    description: "One link's summary, docstring, thumbnail and the for-human / for-AI pair.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
   {
     name: "list_users",
     description: "Visible users with their six-bit status: lower trigram = Interesting/Verified/Trust, upper trigram = Boring/Suspicious/Violation; the King Wen hexagram names them.",
@@ -134,6 +162,24 @@ function text(content) {
 
 async function runTool(env, name, args, actor) {
   switch (name) {
+    case "get_main_links": return text(getMainLinks());
+    case "ecosystem_brief": return text(ecosystemBrief());
+    case "list_links": {
+      const links = await reg(env, "/links", {});
+      const list = Object.values(links || {}).filter((l) => !args.owner || l.owner === args.owner);
+      const visible = args.verbose ? list : list.filter((l) => !(Number(l.flags || 0) & 24));
+      return text(visible.map((l) => ({
+        id: l.id, url: l.url, host: l.host, kind: l.kind, title: l.title,
+        docstring: l.docstring, summary: l.summary, thumbnail: l.thumbnail,
+        forHuman: l.forHuman || null, forAi: l.forAi || null, userAlternative: l.alternate || null,
+      })));
+    }
+    case "get_link": {
+      const links = await reg(env, "/links", {});
+      const link = (links || {})[args.id];
+      if (!link) throw new Error(`no link ${args.id}`);
+      return text(link);
+    }
     case "list_users": return text(await reg(env, "/list", { hideFlags: true, ...args }));
     case "get_user": return text(await reg(env, "/user", args));
     case "list_rooms": return text(await chat(env, "/rooms", {}));
@@ -155,9 +201,21 @@ async function runTool(env, name, args, actor) {
   }
 }
 
+async function peekMethod(request) {
+  try {
+    const body = await request.clone().json();
+    return Array.isArray(body) ? body[0] && body[0].method : body && body.method;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleMcp(request, env, mode) {
   const actor = request.headers.get("x-laegos-actor") || null;
-  if (mode === "edit" && !actor) {
+  // Listing tools is what a client does while it is being added, before any token exists;
+  // only calling a write tool needs the actor.
+  const listing = await peekMethod(request);
+  if (mode === "edit" && !actor && listing !== "tools/list" && listing !== "initialize" && listing !== "ping") {
     return new Response(JSON.stringify({ error: "the edit surface needs an authenticated actor (bearer token)" }), {
       status: 401,
       headers: { "content-type": "application/json", "www-authenticate": 'Bearer realm="laegos"' },

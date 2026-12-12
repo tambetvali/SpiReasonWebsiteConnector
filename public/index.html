@@ -71,6 +71,33 @@
   .hint { color: var(--muted); font-size: 13px; }
   dialog { border: 1px solid var(--line); border-radius: 14px; padding: 18px; max-width: 560px; background: var(--paper); color: var(--ink); }
   .book { border-top: 1px solid var(--line); padding: 8px 0; }
+  nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 10px 20px 0; max-width: 1240px; margin: 0 auto;
+             border-bottom: 1px solid var(--line); }
+  nav.tabs button { font: inherit; font-size: 13px; letter-spacing: .06em; text-transform: uppercase;
+    padding: 8px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0;
+    background: transparent; color: var(--muted); cursor: pointer; }
+  nav.tabs button[aria-selected="true"] { background: var(--paper); border-color: var(--line); color: var(--ink);
+    box-shadow: 0 1px 0 var(--paper); margin-bottom: -1px; }
+  .panel { display: none; }
+  .panel[data-active="true"] { display: block; }
+  .panes { display: grid; grid-template-columns: 1fr 400px; gap: 20px; }
+  @media (max-width: 960px) { .panes { grid-template-columns: 1fr; } }
+  .link { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start;
+          padding: 10px 0; border-top: 1px solid var(--line); }
+  .link:first-of-type { border-top: 0; }
+  .link img.thumb { width: 64px; height: 64px; border-radius: 10px; border: 1px solid var(--line); object-fit: cover; background: var(--soft); }
+  .link .title { font-weight: 600; }
+  .link .doc { color: var(--muted); font-size: 13px; }
+  .verbose-only { display: none; }
+  body.verbose .verbose-only { display: block; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 4px; font-size: 14px; }
+  .card code { font-size: 12px; word-break: break-all; background: var(--soft); padding: 2px 5px; border-radius: 5px; }
+  .room { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .room:first-of-type { border-top: 0; }
+  .room .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .dot.faint { background: var(--yin); }
 </style>
 </head>
 <body>
@@ -88,48 +115,117 @@
   <img class="mark" src="/img/laegna.png" alt="Laegna & SpiReason" width="92" height="101" loading="lazy" />
 </div>
 
+<nav class="tabs" id="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="home">Home</button>
+  <button role="tab" aria-selected="false" data-tab="online">Online</button>
+  <button role="tab" aria-selected="false" data-tab="trusted">Trusted</button>
+  <button role="tab" aria-selected="false" data-tab="channels">Chat &amp; channels</button>
+  <button role="tab" aria-selected="false" data-tab="catalog">Catalog</button>
+  <button role="tab" aria-selected="false" data-tab="links">Links</button>
+  <button role="tab" aria-selected="false" data-tab="plugins">Plugins</button>
+</nav>
+
 <main>
-  <div>
-    <section>
-      <h2>User catalog</h2>
-      <div class="row" style="margin-bottom:10px">
-        <label class="hint">Order
-          <select id="axis">
-            <option value="strength">Strength (trust &gt; verified &gt; interesting)</option>
-            <option value="trust">Trust</option>
-            <option value="verified">Verified</option>
-            <option value="interesting">Interesting</option>
-          </select>
-        </label>
-        <label class="hint">Direction
-          <select id="direction">
-            <option value="asc">Larger-first (ascending)</option>
-            <option value="desc">Smaller-first (descending)</option>
-          </select>
-        </label>
-        <button class="bit on" id="hideFlags" title="Boring and suspicious are hidden in all cases by default">Hide boring &amp; suspicious</button>
+  <!-- Home: the two things a newcomer wants, kept separate: who is here, and the chat. -->
+  <section class="panel" data-panel="home" data-active="true">
+    <div class="panes">
+      <div>
+        <h2>Who is here</h2>
+        <p class="hint">Now, in the last 10 minutes, hour, 6 hours and 24 hours. Anonymous visitors are asked once and the answer is remembered for a day.</p>
+        <div id="onlineHome" class="hint">Loading…</div>
       </div>
-      <div id="catalog" class="hint">Loading catalog…</div>
-    </section>
+      <div>
+        <h2>Chat</h2>
+        <iframe id="chatFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
+        <div class="row" style="margin-top:8px">
+          <a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab or window &#8599;</a>
+        </div>
+      </div>
+    </div>
+  </section>
 
-    <section style="margin-top:20px">
-      <h2>Link books</h2>
-      <div id="books" class="hint">No link books yet.</div>
-      <div class="row" style="margin-top:10px">
-        <button class="btn" id="newBook">New link book</button>
-      </div>
-    </section>
-  </div>
+  <section class="panel" data-panel="online">
+    <h2>Everyone online</h2>
+    <p class="hint">Each person's history button opens their own profile and their last messages.</p>
+    <div id="onlineAll" class="hint">Loading…</div>
+  </section>
 
-  <div>
-    <section>
-      <h2>Chat</h2>
-      <iframe id="chatFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
-      <div class="row" style="margin-top:8px">
-        <a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab or window &#8599;</a>
+  <section class="panel" data-panel="trusted">
+    <h2>Trusted, and not shut out</h2>
+    <p class="hint">People you trust who have not banned you through suspicion or violation.</p>
+    <div id="trustedList" class="hint">Loading…</div>
+  </section>
+
+  <section class="panel" data-panel="channels">
+    <h2>Chat &amp; channels</h2>
+    <div class="panes">
+      <div>
+        <div id="roomList" class="hint">Loading rooms…</div>
+        <div class="row" style="margin-top:10px">
+          <input type="text" id="newRoomName" placeholder="New channel name" />
+          <select id="newRoomKind">
+            <option value="channel">Channel</option>
+            <option value="private">Private chat</option>
+            <option value="public">Public room</option>
+          </select>
+          <button class="bit" id="newRoom">Create</button>
+        </div>
+        <p class="hint">A channel's owner adds topics inside it; the bot joins every channel it is told about.</p>
       </div>
-    </section>
-  </div>
+      <div>
+        <iframe id="roomFrame" src="/chat" title="LaeGOS Connector chat"></iframe>
+        <div class="row" style="margin-top:8px"><a href="/chat" target="_blank" rel="noopener" class="hint">Open in a tab &#8599;</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" data-panel="catalog">
+    <h2>User catalog</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label class="hint">Order
+        <select id="axis">
+          <option value="strength">Strength (trust &gt; verified &gt; interesting)</option>
+          <option value="trust">Trust</option>
+          <option value="verified">Verified</option>
+          <option value="interesting">Interesting</option>
+        </select>
+      </label>
+      <label class="hint">Direction
+        <select id="direction">
+          <option value="asc">Larger-first (ascending)</option>
+          <option value="desc">Smaller-first (descending)</option>
+        </select>
+      </label>
+      <button class="bit on" id="hideFlags" title="Boring and suspicious are hidden in all cases by default">Hide boring &amp; suspicious</button>
+      <button class="bit" id="verboseToggle" title="Show links and users marked boring, with their docstring as a popup">Verbose View</button>
+    </div>
+    <div id="catalog" class="hint">Loading catalog…</div>
+    <h2 style="margin-top:18px">Link books</h2>
+    <div id="books" class="hint">No link books yet.</div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="newBook">New link book</button></div>
+  </section>
+
+  <section class="panel" data-panel="links">
+    <h2>Links</h2>
+    <p class="hint">Registered links carry a summary and a drawn thumbnail. A Notion source shows its Notaku reader copy to people, and keeps the Notion address for AI. Boring links appear only under Verbose View, with their docstring as a popup.</p>
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="scanUrl" placeholder="https://…" style="min-width:280px" />
+      <button class="bit" id="scanBtn">Scan &amp; register</button>
+    </div>
+    <div id="linkList" class="hint">No links registered yet.</div>
+  </section>
+
+  <section class="panel" data-panel="plugins">
+    <h2>Plugins and downloaders</h2>
+    <p class="hint">Two MCP surfaces: <b>view</b> reads without a login, <b>edit</b> writes with your passport. Both speak JSON-RPC over streamable HTTP, so a provider that supports custom MCP servers can use them directly.</p>
+    <div id="pluginCards"></div>
+    <div class="row" style="margin-top:12px">
+      <a class="btn" href="/mcp/view" target="_blank" rel="noopener">View endpoint &#8599;</a>
+      <a class="btn" href="/mcp/edit" target="_blank" rel="noopener">Edit endpoint &#8599;</a>
+      <a class="btn" href="/api/plugin/manifest" target="_blank" rel="noopener">manifest.json</a>
+      <a class="btn" href="/api/plugin/openapi.json" target="_blank" rel="noopener">openapi.json</a>
+    </div>
+  </section>
 </main>
 
 <dialog id="profileDialog">
@@ -365,7 +461,157 @@ $("#bookForm").addEventListener("submit", async (e) => {
 $("#axis").onchange = loadCatalog;
 $("#direction").onchange = loadCatalog;
 
-loadProviders(); loadMe(); loadCatalog(); loadBooks();
+// ---- tabs
+function showTab(name) {
+  document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".panel").forEach((p) => p.dataset.active = String(p.dataset.panel === name));
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+}
+$("#tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+
+// ---- online presence, in its four rings
+const RINGS = [["now", "Now"], ["10m", "Last 10 minutes"], ["1h", "Last hour"], ["6h", "Last 6 hours"], ["24h", "Last 24 hours"]];
+
+async function loadPresence() {
+  const data = await api("/api/presence", {});
+  const groups = data.groups || {};
+  const html = RINGS.map(([key, label]) => {
+    const people = groups[key] || [];
+    if (!people.length) return `<div class="meta">${label}: nobody visible.</div>`;
+    return `<div class="meta" style="margin-top:8px">${label} (${people.length})</div>` + people.map((u) => `
+      <div class="room">
+        <span class="dot ${key === "now" ? "" : "faint"}"></span>
+        <b>${escapeHtml(u.display || u.handle || u.id)}</b>
+        <span class="meta">${u.hexagram ? u.hexagram.number + ". " + u.hexagram.title : ""}</span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="bit" data-history="${escapeHtml(u.id)}" title="Their profile and their last messages">History</button>
+      </div>`).join("");
+  }).join("");
+  $("#onlineHome").innerHTML = html;
+  $("#onlineAll").innerHTML = html;
+}
+
+// ---- trusted users who have not shut you out
+async function loadTrusted() {
+  const data = await api("/api/trusted", {});
+  const list = data.users || [];
+  $("#trustedList").innerHTML = list.length
+    ? list.map((u) => `<div class="user">${hexHtml(u)}<div><div class="who">${escapeHtml(u.display || u.id)}</div>
+        <div class="meta">${u.hexagram.number}. ${u.hexagram.title} · ${u.hexagram.text}</div></div>
+        <div class="bits"><button class="bit" data-history="${escapeHtml(u.id)}">History</button></div></div>`).join("")
+    : "Nobody in your trusted circle yet. Trust someone in the catalog and they appear here.";
+}
+
+// ---- rooms, channels and topics
+async function loadRooms() {
+  const list = await api("/api/rooms");
+  if (!Array.isArray(list)) { $("#roomList").textContent = "Rooms are not answering right now."; return; }
+  $("#roomList").innerHTML = list.map((r) => `
+    <div class="room">
+      <span class="kind">${escapeHtml(r.kind)}</span>
+      <b>${escapeHtml(r.name)}</b>
+      <span class="meta">${escapeHtml(r.topic || "")}</span>
+      <span style="flex:1"></span>
+      <a class="bit" href="/chat?room=${encodeURIComponent(r.id)}" target="_blank" rel="noopener">Open</a>
+    </div>`).join("");
+}
+
+$("#newRoom").onclick = async () => {
+  const name = $("#newRoomName").value.trim();
+  if (!name) return;
+  if (!state.me) { alert("Sign in to create a channel."); return; }
+  const room = await api("/api/room/create", { name, kind: $("#newRoomKind").value });
+  if (room && room.error) { alert(room.error); return; }
+  $("#newRoomName").value = "";
+  loadRooms();
+};
+
+// ---- links with thumbnails and summaries
+async function loadLinks() {
+  const data = await api("/api/links");
+  const all = (data.others || []).concat(data.mine || []);
+  if (!all.length) { $("#linkList").textContent = "No links registered yet. Scan one above."; return; }
+  $("#linkList").innerHTML = all.map((l) => {
+    const boring = Number(l.flags || 0) & 8;
+    const shown = l.forHuman || l.url;
+    return `<div class="link ${boring ? "verbose-only" : ""}" ${boring ? `title="${escapeHtml(l.docstring || "")}"` : ""}>
+      <img class="thumb" src="${escapeHtml(l.thumbnail || "/img/laegna-small.png")}" alt="" loading="lazy" width="64" height="64" />
+      <div>
+        <div class="title"><a href="${escapeHtml(shown)}" target="_blank" rel="noopener">${escapeHtml(l.title || l.host || l.url)}</a>
+          ${l.kind && l.kind !== "web" ? `<span class="bit flag-on">${escapeHtml(l.kind)}</span>` : ""}</div>
+        <div class="doc">${escapeHtml(l.summary || "")}</div>
+        ${l.alternate ? `<div class="meta">For AI: <a href="${escapeHtml(l.forAi || l.url)}" target="_blank" rel="noopener">${escapeHtml(l.forAi || l.url)}</a></div>` : ""}
+      </div>
+      <div class="bits"><button class="bit" data-link="${escapeHtml(l.id)}" title="The full docstring">Details</button></div>
+    </div>`;
+  }).join("");
+}
+
+$("#scanBtn").onclick = async () => {
+  const url = $("#scanUrl").value.trim();
+  if (!url) return;
+  $("#scanBtn").textContent = "Scanning…";
+  const res = await api("/api/links/add", { url });
+  $("#scanBtn").textContent = "Scan & register";
+  if (res && res.error) { alert(res.error); return; }
+  $("#scanUrl").value = "";
+  loadLinks();
+};
+
+// ---- plugin cards: what integrates with this connector, and what to download
+const PLUGIN_CARDS = [
+  { name: "ChatGPT", note: "Custom connectors (Plus, Pro, Business). MCP over HTTP with a bearer token.", view: true, edit: true },
+  { name: "Microsoft Copilot", note: "Copilot Studio adds an MCP server as a tool; the view surface needs no login.", view: true, edit: false },
+  { name: "Claude", note: "Settings → Connectors → Add custom connector. Both surfaces.", view: true, edit: true },
+  { name: "Any MCP client", note: "The endpoint is plain JSON-RPC: initialize, tools/list, tools/call.", view: true, edit: true },
+];
+
+async function loadPlugins() {
+  const origin = location.origin;
+  $("#pluginCards").innerHTML = PLUGIN_CARDS.map((c) => `
+    <div class="card">
+      <h3>${escapeHtml(c.name)}</h3>
+      <div class="meta">${escapeHtml(c.note)}</div>
+      <div class="row" style="margin-top:8px">
+        ${c.view ? `<code>${escapeHtml(origin)}/mcp/view</code>` : ""}
+        ${c.edit ? `<code>${escapeHtml(origin)}/mcp/edit</code>` : ""}
+      </div>
+      <div class="row" style="margin-top:8px">
+        ${c.view ? `<a class="bit" href="${escapeHtml(origin)}/mcp/view" target="_blank" rel="noopener">View</a>` : ""}
+        ${c.edit ? `<a class="bit" href="${escapeHtml(origin)}/mcp/edit" target="_blank" rel="noopener">Edit</a>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+document.addEventListener("click", async (e) => {
+  const hist = e.target.closest("[data-history]");
+  if (hist) {
+    const id = hist.dataset.history;
+    const user = await api("/api/user", { id });
+    const msgs = await api("/api/messages", { room: "lobby", author: id });
+    alert(`${user.display || id}\nHexagram ${user.hexagram.number} — ${user.hexagram.title} (${user.hexagram.text})\n\n` +
+      (Array.isArray(msgs) && msgs.length ? msgs.slice(-8).map((m) => `· ${m.body}`).join("\n") : "No recent messages."));
+    return;
+  }
+  const det = e.target.closest("[data-link]");
+  if (det) {
+    const data = await api("/api/links");
+    const all = (data.others || []).concat(data.mine || []);
+    const link = all.find((l) => l.id === det.dataset.link);
+    if (link) alert(`${link.title || link.url}\n\n${link.docstring || link.summary || ""}`);
+  }
+});
+
+$("#verboseToggle").onclick = (e) => {
+  const on = document.body.classList.toggle("verbose");
+  e.target.classList.toggle("on", on);
+};
+
+showTab(location.hash.slice(1) || "home");
+loadProviders(); loadMe(); loadCatalog(); loadBooks(); loadPresence(); loadTrusted(); loadRooms(); loadLinks(); loadPlugins();
 </script>
 </body>
 </html>

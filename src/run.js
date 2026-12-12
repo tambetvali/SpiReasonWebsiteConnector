@@ -353,7 +353,7 @@ export class NodeChat {
   async touch(meta) {
     const state = await this.state();
     const id = meta.user || `anon-${meta.sid}`;
-    state.presence[id] = { room: meta.room, at: now(), anonymous: meta.user ? 0 : 1 };
+    state.presence[id] = { room: meta.room, at: now(), anonymous: meta.user ? 0 : 1, display: meta.display || "" };
     await this.save(state);
   }
 
@@ -378,7 +378,7 @@ export class NodeChat {
       if (age > rings[rings.length - 1]) continue;
       const idx = rings.findIndex((r) => age <= r);
       if (idx >= 0) buckets[idx] += 1;
-      online.push({ user: p.anonymous ? null : id, age: Math.round(age) });
+      online.push({ user: p.anonymous ? null : id, name: p.display || (p.anonymous ? "Anonymous" : id), age: Math.round(age) });
     }
     return { now: buckets[0], rings: rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })), online };
   }

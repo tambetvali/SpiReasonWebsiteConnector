@@ -24,6 +24,11 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS presence (
       user_id TEXT, room TEXT, last_seen INTEGER, anonymous INTEGER DEFAULT 0,
       PRIMARY KEY (user_id, room))`);
+    // Names are shown in the online list, so presence keeps the display name too.
+    try { this.sql.exec("ALTER TABLE presence ADD COLUMN display TEXT"); } catch { /* already there */ }
+    // Anonymous visitors get a number that stays with them: Anonymous 1, Anonymous 2, ...
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS anon_number (
+      user_id TEXT PRIMARY KEY, num INTEGER UNIQUE, created_at INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS vote (
       target TEXT, voter TEXT, value INTEGER, voter_bits INTEGER DEFAULT 0, created_at INTEGER,
       PRIMARY KEY (target, voter))`);
@@ -34,16 +39,32 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   }
 
   // Presence: at most one row write per user per WRITE_EVERY, the rest stay in memory.
-  touch(userId, room, anonymous) {
+  touch(userId, room, anonymous, display) {
     const now = Date.now();
     const key = `${userId}|${room}`;
-    this.pending.set(key, { userId, room, anonymous: anonymous ? 1 : 0, at: now });
+    const name = display || this.nameOf(userId, room);
+    this.pending.set(key, { userId, room, anonymous: anonymous ? 1 : 0, display: name, at: now });
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         this.flushPresence();
       }, WRITE_EVERY);
     }
+  }
+
+  // The last name this visitor was shown by, or their number if they are anonymous.
+  nameOf(userId, room) {
+    if (!/^anon-/.test(userId)) {
+      const row = this.sql.exec("SELECT display FROM presence WHERE user_id = ? ORDER BY last_seen DESC LIMIT 1", userId).toArray()[0];
+      return (row && row.display) || userId;
+    }
+    const known = this.sql.exec("SELECT num FROM anon_number WHERE user_id = ?", userId).toArray()[0];
+    if (known) return `Anonymous ${known.num}`;
+    const last = this.sql.exec("SELECT MAX(num) AS n FROM anon_number").toArray()[0];
+    const num = ((last && last.n) || 0) + 1;
+    try { this.sql.exec("INSERT INTO anon_number (user_id, num, created_at) VALUES (?, ?, ?)", userId, num, Date.now()); }
+    catch { return "Anonymous"; }
+    return `Anonymous ${num}`;
   }
 
   async flushPresence() {
@@ -73,9 +94,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.ctx.storage.transactionSync(() => {
       for (const r of rows) {
         this.sql.exec(
-          `INSERT INTO presence (user_id, room, last_seen, anonymous) VALUES (?, ?, ?, ?)
-           ON CONFLICT(user_id, room) DO UPDATE SET last_seen = excluded.last_seen`,
-          r.userId, r.room, r.at, r.anonymous,
+          `INSERT INTO presence (user_id, room, last_seen, anonymous, display) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, room) DO UPDATE SET last_seen = excluded.last_seen, display = excluded.display`,
+          r.userId, r.room, r.at, r.anonymous, r.display || null,
         );
       }
     });
@@ -103,12 +124,12 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       if (age > this.rings[this.rings.length - 1]) continue;
       const idx = this.rings.findIndex((ring) => age <= ring);
       if (idx >= 0) buckets[idx] += 1;
-      online.push({ user: r.anonymous ? null : r.user_id, age: Math.round(age) });
+      online.push({ user: r.anonymous ? null : r.user_id, name: r.display || this.nameOf(r.user_id, room), age: Math.round(age) });
     }
     return {
       now: buckets[0],
       rings: this.rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })),
-      online,
+      online: online.sort((a, b) => a.age - b.age),
       anonymousCount: online.filter((o) => !o.user).length,
     };
   }
@@ -179,7 +200,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     const meta = ws.deserializeAttachment() || {};
     const room = meta.room || "lobby";
     const userId = meta.user || `anon-${meta.sid}`;
-    this.touch(userId, room, !meta.user);
+    this.touch(userId, room, !meta.user, meta.display);
 
     if (msg.type === "ping") {
       ws.send(JSON.stringify({ type: "pong", at: Date.now() }));
@@ -234,13 +255,13 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     if (url.pathname === "/ws") {
       const room = url.searchParams.get("room") || "lobby";
       const user = url.searchParams.get("user") || null;
-      const display = url.searchParams.get("display") || "Anonymous";
+      const display = url.searchParams.get("display") || "Visitor";
       const sid = crypto.randomUUID();
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment({ room, user, display, sid, blocked: [] });
-      this.touch(user || `anon-${sid}`, room, !user);
+      this.touch(user || `anon-${sid}`, room, !user, display);
       server.send(JSON.stringify({ type: "hello", room, history: this.history(room, { window: 3600 }) }));
       return new Response(null, { status: 101, webSocket: client });
     }

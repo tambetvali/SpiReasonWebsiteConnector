@@ -334,7 +334,8 @@ export default {
               if (person.user && !user) continue;             // hidden from this viewer
               if (person.user && seen.has(person.user)) continue;
               if (person.user) seen.add(person.user);
-              const row = user || { id: null, display: "anonymous", anonymous: true, age: person.age };
+              // Anonymous visitors are named by their number, so the list reads as people.
+              const row = user || { id: null, display: person.name || "Anonymous", anonymous: true, age: person.age };
               if (person.age <= 600) groups.now.push(row);
               if (person.age <= 3600) groups["10m"].push(row);
               if (person.age <= 21600) groups["1h"].push(row);

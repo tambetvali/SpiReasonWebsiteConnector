@@ -353,8 +353,14 @@ async function userRecord(env, id) {
 async function registryFetch(env, path, body) {
   if (!env.REGISTRY) return new Response(JSON.stringify({ error: "no registry bound" }), { status: 503 });
   const id = env.REGISTRY.idFromName("registry");
-  return env.REGISTRY.get(id).fetch({ method: "POST", url: "https://registry" + path,
-    json: async () => body || {}, text: async () => JSON.stringify(body || {}) });
+  const stub = env.REGISTRY.get(id);
+  // A Durable Object's stub takes a real Request; the local host's stub takes a small object with
+  // `json()`. Building the Request here satisfies both, and neither host is left to guess.
+  return stub.fetch(new Request("https://registry" + path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body || {}),
+  }));
 }
 
 export { SESSION_SECONDS };

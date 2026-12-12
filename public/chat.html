@@ -267,7 +267,12 @@ function paintMe() {
 
 async function identify() {
   try {
-    const me = await (await fetch("/api/whoami")).json();
+    // A slow answer is not an answer: after eight seconds the page stops waiting and says so,
+    // rather than leaving "Signing in…" on the screen forever.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const me = await (await fetch("/api/whoami", { signal: ctrl.signal, cache: "no-store" })).json();
+    clearTimeout(timer);
     if (me && me.providers) renderSignIn(me.providers);
     if (me && me.id) {
       identity = { user: me.id, display: me.display || me.name || "signed in", anonymous: false, presenceVisible: me.presenceVisible, bits: me.bits };
@@ -452,6 +457,10 @@ function connect() {
 }
 
 $("#say").addEventListener("submit", sendMessage);
+// Enter in the message box sends. Shift+Enter is still a new line, if the box ever grows to take one.
+$("#body").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); }
+});
 
 // Sign-in: an address, a password, and one line under them. A password signs you in; no password
 // (or a wrong one) sends a link, and the answer never says whether the address is registered.
@@ -492,7 +501,14 @@ async function signInNow(e) {
       note.appendChild(a);
       return;
     }
-    if (res.ok && data.ok) { await identify(); connect(); return; }
+    if (res.ok && data.ok) {
+      // Signed in: the row goes away at once, and the name arrives a moment later. Nothing hangs.
+      note.textContent = "Signed in.";
+      await identify();
+      connect();
+      requestPresence();
+      return;
+    }
     // The server's own words, which are written for a person: "Use at least 8 characters."
     note.textContent = data.error || (res.status >= 500
       ? "The server had a problem and could not answer. Try again in a moment."
@@ -550,6 +566,16 @@ $("#meRow").addEventListener("submit", async (e) => {
 });
 
 $("#signinForm").addEventListener("submit", signInNow);
+// Enter in either box signs in: the form is the form, and the keyboard is the keyboard.
+for (const id of ["#emailAddr", "#passBox"]) {
+  const box = $(id);
+  if (!box) continue;
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    signInNow(e);
+  });
+}
 
 $("#yes").onclick = () => setConsent(true);
 $("#no").onclick = () => setConsent(false);

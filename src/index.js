@@ -266,10 +266,19 @@ export default {
           // so the same e-mail through any provider is the same person with the same bits.
           case "/api/whoami": {
             if (!session) return json({ id: null, anonymous: true, providers: providerList(env) });
-            const saved = await reg(env, "/upsert", {
-              id: session.id, email: session.email || "", display: session.name || "",
-              provider: session.provider, providerId: session.id,
-            });
+            // A session is not a licence to fail: if the registry is unhappy, the visitor is still
+            // signed in, and says so instead of the page hanging on "Signing in…".
+            let saved;
+            try {
+              saved = await reg(env, "/upsert", {
+                id: session.id, email: session.email || "", display: session.name || "",
+                provider: session.provider, providerId: session.id,
+              });
+            } catch (err) {
+              console.error("[whoami]", err);
+              return json({ id: session.id, email: session.email || "", display: session.name || "",
+                providers: providerList(env), warning: "the profile could not be read just now" });
+            }
             // The name the chat shows lives with the presence: the one they chose wins over the
             // one an e-mail address implies.
             const presence = await chatApi(env, "/presence", { room: "lobby", viewer: session.id });

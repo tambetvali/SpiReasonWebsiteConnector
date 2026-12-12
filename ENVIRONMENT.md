@@ -231,31 +231,50 @@ greyed, which is harmless.
 
 ## Chapter 6 — X / Twitter
 
-**Set this one only:**
+X names its keys differently from every other provider. The app page shows three values; two of them
+are the ones this site needs, and the third is not used at all.
 
-| Name | Value |
-| --- | --- |
-| `X_CLIENT_ID` | the *Client ID* from the app's OAuth 2.0 settings |
+| What X calls it | Where it goes | Needed? |
+| --- | --- | --- |
+| **Consumer Key** | `X_CLIENT_ID` | yes — this *is* the client id |
+| **Consumer Key Secret** | `X_CLIENT_SECRET` | yes, since you have one |
+| **Bearer Token** | nowhere | no — it is for reading the API without a user |
 
-No secret is needed: X works as a public OAuth 2.0 client and the Worker sends PKCE. If you do set
-`X_CLIENT_SECRET` as well, it is used too.
+There is no value labelled "Client ID" on that page. The Consumer Key plays that part; X's newer
+*OAuth 2.0 Client ID and Client Secret* box, when the app shows one, is the same thing under another
+name. The Bearer Token is app-only authentication — it lets a server read public data with no user —
+and this site never sends it: every request carries the visitor's own token, which is what signing in
+produces.
 
-**Where to get it:** <https://developer.x.com/en/portal/dashboard> → *Projects & Apps* → your app →
-*User authentication settings → Set up*. App permissions: *Read*. Type of app: **Public client** (or
-*Confidential client* if you have a secret). Callback URI: the one below, type *Web*. Copy the
-**Client ID**.
+**Set these two:**
 
-**Callback URI to set there:**
+```
+X_CLIENT_ID       = the Consumer Key
+X_CLIENT_SECRET   = the Consumer Key Secret
+```
+
+Both as Worker secrets (*Settings → Variables and Secrets → Add → Encrypt*), or with
+`wrangler secret put X_CLIENT_ID` and `wrangler secret put X_CLIENT_SECRET`.
+
+**Before the first sign-in, X also needs the app configured for user authentication:**
+<https://developer.x.com/en/portal/dashboard> → *Projects & Apps* → your app → *User authentication
+settings → Set up*. App permissions: **Read**. Type of app: **Web App, Automated App or Bot**
+(confidential client — you have a secret). Callback URI, type *Web*:
 
 ```
 https://spireasonwebsiteconnector.tambetvali.workers.dev/auth/x/callback
 ```
 
-**Details:** scope is `users.read`; the free developer tier is enough. X returns **no e-mail**, so an X
-visitor is identified by their account id and does not merge with the others.
+A free X app may refuse to save a callback URI at all; the sign-in then fails at X, not at this site,
+and nothing on this page can change that — X requires a paid tier for OAuth 2.0 user authentication
+on some accounts.
 
-**Check:** `/api/whoami` shows `"key":"twitter","enabled":true` — the key stays `twitter`, the variable
-is `X_CLIENT_ID`.
+**Details:** scope is `users.read tweet.read offline.access`, PKCE is sent, and X returns **no e-mail**,
+so an X visitor is identified by their account id and does not merge with the same person's GitHub or
+Microsoft sign-in.
+
+**Check:** `/api/whoami` shows `"key":"twitter","enabled":true,"hasId":true,"hasSecret":true` — the key
+stays `twitter`, the variables are `X_*`.
 
 ---
 

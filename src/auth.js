@@ -8,7 +8,9 @@ export const PROVIDERS = {
   microsoft: { label: "Microsoft", authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: "openid email profile", id: "MICROSOFT" },
   facebook: { label: "Facebook", authorize: "https://www.facebook.com/v19.0/dialog/oauth", token: "https://graph.facebook.com/v19.0/oauth/access_token", scope: "email public_profile", id: "FACEBOOK" },
   instagram: { label: "Instagram", authorize: "https://api.instagram.com/oauth/authorize", token: "https://api.instagram.com/oauth/access_token", scope: "user_profile", id: "INSTAGRAM" },
-  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read", id: "X", pkce: true, publicClient: true },
+  // X calls them "Consumer Key" and "Consumer Key Secret"; to OAuth 2.0 they are the client id and
+// client secret. The Bearer Token on that page is not used here: sign-in carries the user's own token.
+  twitter: { label: "X / Twitter", authorize: "https://twitter.com/i/oauth2/authorize", token: "https://api.twitter.com/2/oauth2/token", scope: "users.read tweet.read offline.access", id: "X", pkce: true },
 };
 
 // A provider is ready when it has both halves. A public client (no secret, PKCE only) is

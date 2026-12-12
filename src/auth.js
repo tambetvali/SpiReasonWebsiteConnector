@@ -140,7 +140,17 @@ export async function finishAuth(request, env, key) {
       // Two names for one session: the page and the chat each read their own.
       "set-cookie": cookie,
       "set-cookie": `laegos_session=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+      "content-type": "text/html; charset=utf-8",
     },
+    // A page, not an empty redirect: it tells the window that opened it, then shows the way back.
+    body: `<!doctype html><meta charset="utf-8"><title>Signed in — LaeGOS Connector</title>
+<body style="font:15px/1.6 ui-serif,Georgia,serif;background:#101a2e;color:#f2e6c8;padding:2rem;margin:0">
+<p>Signed in as <b>${(who.name || who.email || "you").replace(/[<>&]/g, "")}</b>.</p>
+<p><a style="color:#e8c76a" href="${returnTo(request, key)}">Back to the chat</a> — this window can be closed.</p>
+<script>
+  try { if (window.opener) { window.opener.postMessage({ type: "laegos:signed-in" }, location.origin); } } catch (e) {}
+  try { if (window.opener) { window.opener.focus(); } } catch (e) {}
+</script></body>`,
   });
 }
 

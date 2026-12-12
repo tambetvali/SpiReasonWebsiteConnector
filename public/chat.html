@@ -158,6 +158,7 @@
 <div class="signin" id="signin">
   <p class="hint">Sign in to speak, right here — no form, no popup. Your e-mail is the identity: the same address through any provider is you.</p>
   <div class="row" id="signinButtons"></div>
+  <p class="hint" style="margin:0"><a id="openOwn" style="color:var(--accent)" href="#" target="_blank" rel="noopener">Open this chat on its own page</a> if a sign-in window does not appear.</p>
 </div>
 
 <script>
@@ -211,10 +212,23 @@ async function identify() {
 // Sign-in is one thing: go to the provider, come back here. No frame, no popup, no second view —
 // the browser leaves the page and returns to this same room, already signed in. That is the
 // simplest thing that can possibly work, so it is the thing that is done.
+const FRAMED = (() => { try { return window.top !== window.self; } catch { return true; } })();
+const SIGNIN_WINDOW = "laegos-signin";
+
+function signInUrl(key) {
+  return `/auth/${key}?back=${encodeURIComponent(`/chat?room=${encodeURIComponent(currentRoom())}`)}`;
+}
+
 function startSignIn(key) {
-  const back = `/chat?room=${encodeURIComponent(currentRoom())}`;
+  const url = signInUrl(key);
   try { localStorage.setItem(SIGNIN_KEY, String(Date.now())); } catch {}
-  location.assign(`/auth/${key}?back=${encodeURIComponent(back)}`);
+  if (!FRAMED) { location.assign(url); return; }
+  // Inside a frame (the neocities page) the frame cannot navigate the visitor anywhere useful,
+  // and the provider's page inside a small frame is exactly the grey box nobody can use.
+  // So: a real window, named, so a second press reuses it instead of stacking windows.
+  const win = window.open(url, SIGNIN_WINDOW, "popup=yes,width=520,height=700");
+  if (!win) { location.assign(url); return; }
+  try { win.focus(); } catch { /* the browser decides */ }
 }
 
 // This browser's own anonymous name, kept so a returning visitor is the same person and a
@@ -233,8 +247,8 @@ function renderSignIn(providers) {
   // Only what is registered is offered: a provider with no keys is absent, not grey.
   const ready = providers.filter((p) => p.enabled);
   bar.innerHTML = ready.map((p) =>
-    `<a class="provider" role="button" data-signin="${p.key}" href="/auth/${p.key}?back=${encodeURIComponent(
-      `/chat?room=${encodeURIComponent(currentRoom())}`)}" title="Sign in with ${p.label}">
+    `<a class="provider" role="button" data-signin="${p.key}" href="${signInUrl(p.key)}"
+        ${FRAMED ? `target="${SIGNIN_WINDOW}" rel="noopener"` : ""} title="Sign in with ${p.label}">
       <span class="dot"></span>${p.label}</a>`).join("");
   const hint = document.querySelector("#signin .hint");
   if (hint) hint.textContent = ready.length
@@ -451,6 +465,20 @@ async function takeSession() {
 }
 window.addEventListener("focus", takeSession);
 window.addEventListener("pageshow", takeSession);
+// The sign-in window sends a nudge when it has set the session; a nudge is not trusted, it only
+// says "look again". The cookie is what actually decides.
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin) return;
+  if (e.data && e.data.type === "laegos:signed-in") takeSession();
+});
+if (FRAMED) setInterval(() => { if (!identity.user) takeSession(); }, 4000);
+{
+  const own = $("#openOwn");
+  if (own) {
+    own.href = location.origin + "/chat?room=" + encodeURIComponent(currentRoom());
+    if (!FRAMED) own.parentElement.style.display = "none";
+  }
+}
 // The provider sent us back to this same room: the session is set, so pick it up now.
 takeSession();
 

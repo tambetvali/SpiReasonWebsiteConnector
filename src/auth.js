@@ -29,8 +29,20 @@ function b64url(bytes) {
 export async function startAuth(request, env, key) {
   const p = PROVIDERS[key];
   if (!p) return new Response("unknown provider", { status: 404 });
-  const clientId = env[`${p.id}_CLIENT_ID`];
-  if (!clientId) return new Response(`provider ${p.label} is not configured yet`, { status: 501 });
+  const clientId = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
+  if (!clientId) {
+    // Not a dead end: say exactly which secret is missing and where to put it.
+    const need = `${p.id}_CLIENT_ID` + (p.publicClient ? "" : ` and ${p.id}_CLIENT_SECRET`);
+    const body = `<!doctype html><meta charset="utf-8"><title>${p.label}: not configured</title>
+<body style="font:15px/1.6 ui-serif,Georgia,serif;background:#101a2e;color:#f2e6c8;padding:2rem">
+<h1 style="font-size:1.2rem">${p.label} sign-in is not configured</h1>
+<p>Add <code>${need}</code> as Worker secrets, then try again:</p>
+<pre style="background:#16233c;padding:1rem;border-radius:8px">wrangler secret put ${p.id}_CLIENT_ID
+wrangler secret put ${p.id}_CLIENT_SECRET</pre>
+<p>Redirect URI at the provider: <code>${new URL(request.url).origin}/auth/${key}/callback</code></p>
+<p><a style="color:#e8c76a" href="/chat">&larr; back to the chat</a></p>`;
+    return new Response(body, { status: 501, headers: { "content-type": "text/html; charset=utf-8" } });
+  }
   const url = new URL(request.url);
   const state = crypto.randomUUID();
   const verifier = p.pkce ? b64url(crypto.getRandomValues(new Uint8Array(32))) : null;

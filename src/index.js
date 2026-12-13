@@ -257,6 +257,11 @@ export default {
             if (!me) return json({ error: "sign in first" }, 401);
             return json(await chatApi(env, "/vote", { ...body, voter: me }));
           }
+          case "/api/whoami/clear": {
+            return new Response(JSON.stringify({ ok: true, id: null, anonymous: true }),
+              { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store",
+                "set-cookie": "laegos_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" } });
+          }
           case "/api/me": return json(session ? await reg(env, "/user", { id: session.id }) : { error: "anonymous" });
           case "/api/own-view": {
             // The one control a user cannot switch off: an enforced violation.

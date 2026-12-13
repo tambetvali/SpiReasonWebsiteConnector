@@ -93,6 +93,8 @@
   .signin { flex: 0 0 auto; display: none; flex-direction: column; gap: 6px; padding: 8px 12px;
             border-top: 1px solid var(--line); background: linear-gradient(180deg, transparent, var(--soft)); }
   .signin.on { display: flex; }
+  /* Signed in: the sign-in panel is gone, whatever else the page says about display. */
+  .signin.off { display: none !important; }
   .signin .row { display: flex; gap: 6px; flex-wrap: wrap; }
   /* The sign-in row wraps and its boxes keep a usable width, so the button is never pushed out. */
   .signin form { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -117,6 +119,7 @@
   /* Signed in only: a composer nobody can use is not shown at all. */
   #say { display: none; }
   #say.on { display: flex; }
+  #say.off { display: none !important; }
   /* Full screen: nothing but the chat, edge to edge. */
   body.full { padding: 0; }
   body.full header { border-radius: 0; }
@@ -127,7 +130,18 @@
   #flashNote.on { opacity: 1; transform: translateX(-50%) translateY(0); }
   #say button[type=submit] { flex: 0 0 auto; }
   #say button[type=submit][disabled] { opacity: .45; cursor: default; }
-  #say #body { flex: 1 1 140px; min-width: 0; }
+  /* A box that grows with the words, up to six lines, then scrolls: never taller than the chat. */
+  #say { flex-direction: row; align-items: flex-end; }
+  #say .tools { flex: 1 1 100%; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  #say .tools button { padding: 2px 7px; font-size: 13px; line-height: 1.3; }
+  #say .tools .hint { font-size: 11px; margin-left: auto; }
+  #say .emojis { display: flex; gap: 2px; flex-wrap: wrap; flex: 1 1 100%; }
+  #say .emojis button { padding: 1px 4px; font-size: 15px; }
+  #say #body { flex: 1 1 140px; min-width: 0; resize: none; overflow-y: auto;
+               max-height: 6.5em; line-height: 1.45; font: inherit;
+               padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line);
+               background: var(--soft); color: var(--ink); }
+  #say #body:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   #say .avatar { width: 26px; height: 26px; padding: 0; border-radius: 50%; flex: 0 0 auto;
                  display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
                  overflow: hidden; background: var(--soft); }
@@ -208,9 +222,24 @@
   <span class="hint" id="meNote"></span>
 </form>
 <form id="say">
+  <div class="tools" id="tools">
+    <button type="button" data-wrap="**" title="Bold (**text**)"><b>B</b></button>
+    <button type="button" data-wrap="*" title="Italic (*text*)"><i>I</i></button>
+    <button type="button" data-wrap="`" title="Code (`text`)"><code>{ }</code></button>
+    <button type="button" id="emojiBtn" title="Emoticon">&#9786;</button>
+    <span class="emojis" id="emojis" hidden>
+      <button type="button">&#128512;</button><button type="button">&#128513;</button>
+      <button type="button">&#128525;</button><button type="button">&#128578;</button>
+      <button type="button">&#128533;</button><button type="button">&#128514;</button>
+      <button type="button">&#129300;</button><button type="button">&#128077;</button>
+      <button type="button">&#128078;</button><button type="button">&#10084;</button>
+      <button type="button">&#127807;</button><button type="button">&#9784;</button>
+    </span>
+    <span class="hint">Enter sends · Shift+Enter starts a line</span>
+  </div>
   <button type="button" id="myAvatar" class="avatar" title="Your picture">&#9786;</button>
   <span id="myNameText" class="myname" title="Your name">anonymous</span>
-  <input type="text" id="body" placeholder="Say something…" maxlength="4000" autocomplete="off" />
+  <textarea id="body" rows="1" placeholder="Say something…" maxlength="4000" autocomplete="off"></textarea>
   <button type="submit" id="sendBtn">Send</button>
   <a id="profileLink" class="door" href="/#profile" title="Your profile" target="_blank" rel="noopener">&#9881;</a>
   <a id="linksLink" class="door" href="/#links" title="Your link books" target="_blank" rel="noopener">&#128278;</a>
@@ -223,6 +252,9 @@
     <button type="submit" id="signinGo">Sign in</button>
   </form>
   <p class="hint" id="signinNote"></p>
+  <p class="hint" id="signinOutWrap" hidden>
+    Signed in, but the chat did not take it. <a href="#" id="signinOut">Sign out and start again</a>
+  </p>
 </div>
 
 <script>
@@ -295,6 +327,7 @@ function paintMe() {
 }
 
 async function identify() {
+  let signedIn = false;
   try {
     // A slow answer is not an answer: after eight seconds the page stops waiting and says so,
     // rather than leaving "Signing in…" on the screen forever.
@@ -304,11 +337,13 @@ async function identify() {
     clearTimeout(timer);
     if (me && me.providers) renderSignIn(me.providers);
     if (me && me.id) {
+      signedIn = true;
       // The address is not a name: the composer shows what the person chose, and "you" until then.
       const shown = me.display && me.display !== me.id && me.display !== "signed in" ? me.display : "you";
       identity = { user: me.id, display: shown, anonymous: false, presenceVisible: me.presenceVisible, bits: me.bits };
       $("#whoami").textContent = shown;
       paintSignedIn(true);
+      $("#signinOutWrap").hidden = true;
       $("#myNameInput").value = shown === "you" ? "" : shown;
       paintMe();
       return;
@@ -317,21 +352,36 @@ async function identify() {
   identity = { user: null, display: anonName(), anonymous: true, presenceVisible: consentState() };
   $("#whoami").textContent = identity.display;
   paintSignedIn(false);
+  // A session that does not reach the chat is not a session: the panel says what to do about it.
+  if (signedIn) $("#signinNote").textContent = "Signed in, but the chat did not take it. Sign out and start again.";
+  // A visitor who has a session but no chat on screen is told, in one line, and can start again.
+  $("#signinOutWrap").hidden = !signedIn;
   if (identity.presenceVisible === null) $("#consent").classList.add("on");
 }
 
 // One switch for the whole bottom of the page. Signed in: the composer and the name row are exactly
 // where the sign-in boxes were. Signed off: the sign-in panel is there instead, and nothing else.
+$("#signinOut").onclick = async (e) => {
+  e.preventDefault();
+  try { await fetch("/api/whoami/clear", { method: "POST" }); } catch { /* it will be gone anyway */ }
+  identity = { user: null, display: anonName(), anonymous: true, presenceVisible: consentState() };
+  paintSignedIn(false);
+  await identify();
+};
+
 function paintSignedIn(on) {
   const signin = $("#signin");
   const say = $("#say");
   const meRow = $("#meRow");
   signin.classList.toggle("on", !on);
-  signin.style.display = on ? "none" : "";
+  signin.classList.toggle("off", on);
+  signin.style.display = "";
   say.classList.toggle("on", on);
-  say.style.display = on ? "flex" : "none";
+  say.classList.toggle("off", !on);
+  say.style.display = "";
   meRow.classList.toggle("on", on);
   paintSend();
+  if (on) setTimeout(() => { const box = $("#body"); if (box) box.focus(); }, 50);
 }
 
 // One button per provider, in the order the server lists them; a provider with no keys is shown
@@ -358,6 +408,18 @@ function when(ts) {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// A small markdown, for everyone, on the way out: **bold**, *italic*, `code`, ~~strike~~, links and
+// line breaks. The text is escaped first, so a message can never inject an element.
+function renderBody(text) {
+  let out = escapeHtml(text);
+  out = out.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
+  out = out.replace(/~~([^~\n]+)~~/g, "<s>$1</s>");
+  out = out.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener nofollow">$1</a>');
+  return out.replace(/\n/g, "<br />");
+}
+
 // A message: who, when, what, and the two votes folded into one button each.
 function messageNode(m) {
   const el = document.createElement("div");
@@ -371,7 +433,7 @@ function messageNode(m) {
     (m.suspicious ? ` <span class="flag">suspicious</span>` : "") +
     ` <span class="votes"><button type="button" class="pos" title="Accept">Accept</button>` +
     `<button type="button" class="report" title="Report">Report</button></span>` +
-    `<div class="body">${escapeHtml(m.text)}</div>`;
+    `<div class="body">${renderBody(m.text || m.body || "")}</div>`;
   el.querySelector(".pos").onclick = () => vote(m.id, "interesting", 1);
   el.querySelector(".report").onclick = () => vote(m.id, "interesting", -1);
   return el;
@@ -386,7 +448,7 @@ function addMessage(m, atTop) {
 }
 
 async function vote(target, axis, value) {
-  if (!identity.user) { $("#signin").classList.add("on"); return; }
+  if (!identity.user) { paintSignedIn(false); return; }
   try {
     await fetch("/api/chat/vote", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -452,9 +514,10 @@ async function sendMessage(e) {
   const box = $("#body");
   const text = box.value.trim();
   if (!text) return;
-  if (!identity.user) { $("#signin").classList.add("on"); return; }
+  if (!identity.user) { paintSignedIn(false); return; }
   box.value = "";
   paintSend();
+  growBox();
   try {
     const res = await fetch("/api/chat/post", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -462,10 +525,11 @@ async function sendMessage(e) {
     });
     const data = await res.json();
     if (data && data.id) addMessage({ ...data, display: identity.display }, false);
-    else { box.value = text; paintSend(); }   // refused: the words are not lost
+    else { box.value = text; paintSend(); growBox(); }   // refused: the words are not lost
   } catch {
     box.value = text;
     paintSend();
+    growBox();
   }
 }
 
@@ -508,8 +572,50 @@ function paintSend() {
   const btn = $("#sendBtn");
   if (box && btn) btn.disabled = !box.value.trim();
 }
-$("#body").addEventListener("input", paintSend);
+// The box grows with the words, to six lines, then scrolls. One rule, no fixed heights.
+function growBox() {
+  const box = $("#body");
+  if (!box) return;
+  box.style.height = "auto";
+  box.style.height = Math.min(box.scrollHeight, Math.round(parseFloat(getComputedStyle(box).lineHeight || "20") * 6.5)) + "px";
+}
+$("#body").addEventListener("input", () => { paintSend(); growBox(); });
+$("#body").addEventListener("paste", () => setTimeout(growBox, 0));
+growBox();
 paintSend();
+
+// ---- the tools above the box ------------------------------------------------------------------
+// Bold, italic, code and emoticons wrap whatever is selected, and leave the cursor inside the marks.
+// They are plain text marks, so what is sent is exactly what the box holds.
+function wrapSelection(mark) {
+  const box = $("#body");
+  const a = box.selectionStart;
+  const b = box.selectionEnd;
+  const chosen = box.value.slice(a, b) || "text";
+  box.value = box.value.slice(0, a) + mark + chosen + mark + box.value.slice(b);
+  box.focus();
+  box.selectionStart = a + mark.length;
+  box.selectionEnd = a + mark.length + chosen.length;
+  paintSend();
+  growBox();
+}
+for (const btn of document.querySelectorAll("#tools [data-wrap]")) {
+  btn.onclick = () => wrapSelection(btn.dataset.wrap);
+}
+const emojis = $("#emojis");
+$("#emojiBtn").onclick = () => { emojis.hidden = !emojis.hidden; };
+for (const btn of emojis.querySelectorAll("button")) {
+  btn.onclick = () => {
+    const box = $("#body");
+    const at = box.selectionStart;
+    box.value = box.value.slice(0, at) + btn.textContent + box.value.slice(box.selectionEnd);
+    box.focus();
+    box.selectionStart = box.selectionEnd = at + btn.textContent.length;
+    emojis.hidden = true;
+    paintSend();
+    growBox();
+  };
+}
 
 // Sign-in: an address, a password, and one line under them. A password signs you in; no password
 // (or a wrong one) sends a link, and the answer never says whether the address is registered.
@@ -545,7 +651,7 @@ async function signInNow(e) {
     if (!res.ok && data.error) { note.className = "hint bad"; note.textContent = data.error; return; }
     if (res.ok && data.ok) {
       // Signed in: the row goes away at once, and the name arrives a moment later. Nothing hangs.
-      note.textContent = "Signed in.";
+      // No word about it: the panel goes and the composer takes its place, which is the answer.
       await identify();
       connect();
       requestPresence();

@@ -34,6 +34,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS presence (
       user_id TEXT, room TEXT, last_seen INTEGER, anonymous INTEGER DEFAULT 0,
       PRIMARY KEY (user_id, room))`);
+    // The bits of each visitor, beside the presence: the room can count by them without the registry.
+    try { this.sql.exec("ALTER TABLE presence ADD COLUMN bits INTEGER DEFAULT 0"); } catch { /* there */ }
+    try { this.sql.exec("ALTER TABLE presence ADD COLUMN chat_enabled INTEGER DEFAULT 1"); } catch { /* there */ }
     // Names are shown in the online list, so presence keeps the display name too.
     try { this.sql.exec("ALTER TABLE presence ADD COLUMN display TEXT"); } catch { /* already there */ }
     // A 32×32 picture at most, stored as bytes beside the name. A link would be a tracker.
@@ -136,6 +139,30 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     return Math.min(0.95, score);
   }
 
+  profilesOf(room) {
+    // Who is here, signed in, and allowed to speak: the room's own view of "people who can talk".
+    const now = Date.now();
+    const rows = this.sql.exec(
+      "SELECT user_id, last_seen, anonymous, display, bits, chat_enabled FROM presence WHERE room = ?", room).toArray();
+    const out = [];
+    for (const r of rows) {
+      if (r.anonymous) continue;
+      if (now - Number(r.last_seen || 0) > this.rings[this.rings.length - 1] * 1000) continue;
+      if (r.chat_enabled === 0) continue;
+      out.push({ user: r.user_id, name: r.display || this.nameOf(r.user_id, room) || r.user_id,
+        bits: Number(r.bits || 0) });
+    }
+    // Sorted by each axis, trust first: the order the page offers is the order the bits mean.
+    const by = (bit) => [...out].sort((a, b) => ((b.bits & bit) ? 1 : 0) - ((a.bits & bit) ? 1 : 0));
+    return {
+      room, total: out.length,
+      interest: by(1).filter((p) => p.bits & 1).length,
+      trust: by(4).filter((p) => p.bits & 4).length,
+      verification: by(2).filter((p) => p.bits & 2).length,
+      people: out,
+    };
+  }
+
   presence(room, viewer, blocked = []) {
     const now = Date.now();
     const rows = this.sql.exec("SELECT user_id, last_seen, anonymous FROM presence WHERE room = ?", room).toArray();
@@ -152,13 +179,16 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       const idx = this.rings.findIndex((ring) => age <= ring);
       if (idx >= 0) buckets[idx] += 1;
       const human = r.anonymous ? this.humanScore(r.user_id, true) : 1;
+      // A signed-in visitor is a person, full stop: `bot` is the only thing that can be said against
+      // them, and only by their name.
+      const isBot = !r.anonymous && /bot|spireason|laegna/i.test(String(r.display || r.user_id || ""));
       online.push({
         user: r.anonymous ? null : r.user_id,
         name: r.display || this.nameOf(r.user_id, room),
         age: Math.round(age),
         anonymous: Boolean(r.anonymous),
         human: Math.round(human * 100) / 100,
-        bot: /bot|spireason|laegna/i.test(String(r.display || "")) ? 1 : 0,
+        bot: isBot ? 1 : 0,
       });
     }
     // Registered first, then the ones we are sure are people, then the guesses — newest doubt last.
@@ -166,16 +196,19 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       (a.anonymous ? 1 : 0) - (b.anonymous ? 1 : 0) ||
       b.human - a.human ||
       a.age - b.age);
-    const sure = online.filter((o) => o.human >= 0.6).length;
+    // People, guesses and bots are three disjoint counts that add up to the room: nobody is counted
+    // twice, and a signed-in visitor is never in "guesses".
     const bots = online.filter((o) => o.bot).length;
+    const sure = online.filter((o) => !o.bot && !o.anonymous).length
+      + online.filter((o) => !o.bot && o.anonymous && o.human >= 0.6).length;
+    const guesses = online.length - sure - bots;
     return {
       now: buckets[0],
       rings: this.rings.map((seconds, i) => ({ within: seconds, users: buckets[i] })),
       online,
       // Three numbers, so a visitor can tell a busy room from a room full of idle tabs.
       // `guests` is the name the page reads; `guesses` is kept for anything that already asks for it.
-      counts: { humans: sure, guests: online.length - sure - bots, guesses: online.length - sure - bots,
-                bots, total: online.length },
+      counts: { humans: sure, guests: guesses, guesses, bots, total: online.length },
       anonymousCount: online.filter((o) => o.anonymous).length,
     };
   }
@@ -375,8 +408,17 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     switch (url.pathname) {
       case "/presence": {
         const blocked = body.viewer ? await this.bannedOf(body.viewer) : [];
-        return json(this.presence(body.room || "lobby", body.viewer, blocked));
+        // The caller may say what it knows about a visitor's bits: the registry is not in this object.
+        if (body.viewer && (body.bits != null || body.chatEnabled != null)) {
+          this.sql.exec("UPDATE presence SET bits = COALESCE(?, bits), chat_enabled = COALESCE(?, chat_enabled) WHERE user_id = ?",
+            body.bits == null ? null : Number(body.bits), body.chatEnabled == null ? null : (body.chatEnabled ? 1 : 0),
+            String(body.viewer));
+        }
+        const p = this.presence(body.room || "lobby", body.viewer, blocked);
+        // The three profile counts travel with the presence, so one request answers both questions.
+        return json({ ...p, profiles: this.profilesOf(body.room || "lobby") });
       }
+      case "/profiles": return json(this.profilesOf(body.room || "lobby"));
       // The picture for a visitor: bytes out, so the browser shows a data URL and no third party sees it.
       case "/icon": {
         const row = this.sql.exec("SELECT mime, bytes FROM icon WHERE user_id = ?", String(body.id || "")).toArray()[0];

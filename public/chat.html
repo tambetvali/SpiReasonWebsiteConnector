@@ -188,6 +188,11 @@
   #say #clipPeek { height: 22px; border-radius: 4px; border: 1px solid var(--line); }
   #say #clipClear { padding: 1px 5px; font-size: 12px; }
   .counts { display: inline-flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  /* Three counts, one line, the word under each number in small letters. */
+  .bits3 { display: inline-flex; gap: 10px; align-items: flex-start; }
+  .bits3 .one { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+  .bits3 .n { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .bits3 .w { font-size: 9px; letter-spacing: .02em; color: var(--muted); }
   .counts span { white-space: nowrap; }
   .one.more { color: var(--muted); }
   /* Your name and picture: a row in the composer, shown only when there is an account behind them. */
@@ -238,6 +243,7 @@
   </div>
   <span class="grow"></span>
   <span class="counts" id="counts" title="people, guesses, bots"></span>
+  <span class="bits3" id="bits3" title="people here who can talk, by interest, trust and verification"></span>
   <button type="button" id="moreBtn" class="bell" title="A few messages from each person, or everything">a few from each</button>
   <span class="hint" id="whoami">anonymous</span>
   <button type="button" id="bell" class="bell" title="People who mentioned you" hidden>&#128276;<span id="bellN"></span></button>
@@ -537,9 +543,17 @@ function renderPresence(p) {
   const counts = $("#counts");
   if (counts && p && p.counts) {
     counts.innerHTML =
-      `<span title="people">&#128100; ${Number(p.counts.humans || 0)}</span>` +
+      `<span title="people, including you">&#128100; ${Number(p.counts.humans || 0)}</span>` +
       `<span title="guesses">&#10067; ${Number(p.counts.guests || 0)}</span>` +
       `<span title="bots">&#129302; ${Number(p.counts.bots || 0)}</span>`;
+  }
+  const bits3 = $("#bits3");
+  if (bits3 && p && p.profiles) {
+    const f = p.profiles;
+    bits3.innerHTML =
+      `<span class="one" title="interesting"><span class="n">${Number(f.interest || 0)}</span><span class="w">interest</span></span>` +
+      `<span class="one" title="trusted"><span class="n">${Number(f.trust || 0)}</span><span class="w">trust</span></span>` +
+      `<span class="one" title="verified"><span class="n">${Number(f.verification || 0)}</span><span class="w">verified</span></span>`;
   }
   const here = $("#here");
   if (here && p) {

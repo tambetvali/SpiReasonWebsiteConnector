@@ -34,6 +34,11 @@ that repeats it, or a template if you use one).
        target="_blank" rel="noopener">Chatbox</a>
     <a href="https://spireasonwebsiteconnector.tambetvali.workers.dev/#profile"
        target="_blank" rel="noopener">User tambetvali Profile / Links</a>
+    <div class="who3" id="laegos-who3" title="people here who can talk, by interest, trust and verification">
+      <span class="one"><span class="n" id="laegos-interest">0</span><span class="w">interest</span></span>
+      <span class="one"><span class="n" id="laegos-trust">0</span><span class="w">trust</span></span>
+      <span class="one"><span class="n" id="laegos-verified">0</span><span class="w">verified</span></span>
+    </div>
   </div>
 </div>
 
@@ -54,9 +59,16 @@ that repeats it, or a template if you use one).
                  border-radius: 8px; box-shadow: 0 8px 22px rgba(0,0,0,.25); padding: 4px; }
   #laegos-menu a { display: block; padding: 6px 9px; border-radius: 6px; font-size: .9em; }
   #laegos-menu a:hover { background: rgba(0,0,0,.06); }
+  /* Three counts on one line, the word under each number in small letters. */
+  #laegos-who3 { display: flex; gap: 12px; justify-content: space-around; padding: 7px 8px 5px;
+                 margin-top: 3px; border-top: 1px solid rgba(0,0,0,.12); }
+  #laegos-who3 .one { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+  #laegos-who3 .n { font-size: 13px; font-weight: 700; }
+  #laegos-who3 .w { font-size: 9px; letter-spacing: .02em; opacity: .7; }
   @media (prefers-color-scheme: dark) {
     #laegos-menu { background: #171c26; color: #e9eef7; border-color: rgba(255,255,255,.16); }
     #laegos-menu a:hover { background: rgba(255,255,255,.09); }
+    #laegos-who3 { border-top-color: rgba(255,255,255,.16); }
   }
 </style>
 
@@ -113,8 +125,24 @@ that repeats it, or a template if you use one).
     count.hidden = true; fresh.hidden = true;
   });
 
+  /* The three counts under the two links: people here who can talk, by interest, trust and
+     verification. They are the same three numbers the chat shows in its header. */
+  function whoIsHere() {
+    fetch(API + "/api/chat/profiles", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: "lobby" }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (!d) return;
+        var set = function (id, n) { var el = document.getElementById(id); if (el) el.textContent = String(n || 0); };
+        set("laegos-interest", d.interest);
+        set("laegos-trust", d.trust);
+        set("laegos-verified", d.verification);
+      }).catch(function () { /* offline: the three numbers stay as they were */ });
+  }
+
   ask();
+  whoIsHere();
   setInterval(ask, 60000);
+  setInterval(whoIsHere, 60000);
 })();
 </script>
 ```
@@ -144,6 +172,28 @@ signed in has no account to mark; for them the number is the plain count of the 
 and needs no cookie.
 
 ---
+
+## 2a. The three counts under the links
+
+The tick (▾) opens two links and, under them, **three numbers on one line**, each with its word in
+small letters underneath:
+
+```
+   2        1        0
+interest  trust  verified
+```
+
+They are people **here right now, signed in, and able to talk** — the same three numbers the chat
+shows in its own header. The order is the order the bits mean: trust first, then verification, then
+interest. They come from one request:
+
+```
+POST https://…workers.dev/api/chat/profiles   {"room": "lobby"}
+→ {"room":"lobby","total":3,"interest":2,"trust":1,"verification":0,"people":[…]}
+```
+
+An anonymous visitor is never counted in them: nobody can be trusted, verified or found interesting
+before they have a name.
 
 ## 3. The anchor: jumping to the chat without hiding its top
 

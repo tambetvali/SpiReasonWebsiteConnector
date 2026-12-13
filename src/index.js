@@ -215,6 +215,9 @@ export default {
             : json({ ok: false, error: "Signing in by e-mail is switched off on this site." }, 403);
           case "/api/password/start": return signIn(request, env, body);
           // The chat, over plain HTTP: the page uses these so a message never depends on the socket.
+          // The three profile counts on their own: who is here, signed in and able to talk, by
+          // interest, trust and verification. The Neocities button shows the same three numbers.
+          case "/api/chat/profiles": return json(await chatApi(env, "/profiles", { room: body.room || "lobby" }));
           case "/api/chat/presence": {
             const who = me || body.viewer || null;
             const shown = body.show !== false;
@@ -224,7 +227,11 @@ export default {
               const name = (user && (user.display || user.handle)) || who;
               await chatApi(env, "/name", { id: who, name, room: body.room || "lobby" });
             }
-            return json(await chatApi(env, "/presence", { room: body.room || "lobby", viewer: who }));
+            // The bits and the "may speak" flag go with the question, so the room can count by them.
+            const profile = who ? await reg(env, "/user", { id: who }).catch(() => null) : null;
+            return json(await chatApi(env, "/presence", { room: body.room || "lobby", viewer: who,
+              bits: profile ? Number(profile.bits || 0) : null,
+              chatEnabled: profile ? profile.chatEnabled !== false : null }));
           }
           case "/api/chat/history": return json(await chatApi(env, "/history", {
             room: body.room || "lobby", window: body.window || 3600,

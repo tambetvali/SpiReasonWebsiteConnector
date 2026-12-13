@@ -1,3 +1,7 @@
+My manually entered explanation for aim of this repo (AI do not remove this remark and AI warning, nor the link, make it structurally fit):
+
+- https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/MANUAL.md
+
 # LaeGOS Connector — one Worker, four faces
 
 Two MCP surfaces (`/mcp/view`, `/mcp/edit`), the profile webpage and the iframe chat, in

@@ -153,13 +153,13 @@ Use code with caution.
 
 3. Why This Architecture Works Across Models
 
-• Loss Masking Preservation: Because both AI_CHAR and USER_CHAR reside inside the system turn, LitGPT masks their tokens during loss calculation. The model learns to condition its weights on the build string (LaegnaTrainingDatabaseBuild144.21...) without learning to recite it.
-• Domain Separation: During training, the model associates noisy or unverified answers with the alpha draft buggy opcode. At inference (runtime_mode=True), swapping that opcode shifts the model away from buggy training artifacts toward clean behavior.
-• Pointer & Attachment Support: Including "POINTER": "db://..." inside <|op:meta|> lets your serving middleware intercept or inject external RAG attachments before the prompt hits the tokenizer, keeping raw pointers invisible to the user.
-If you'd like to refine this pipeline further, let me know:
-• Token registration (whether you want <|op:...|> added as true special tokens in the tokenizer vocabulary instead of plain text)
-• Anki sync script (if you need a Python snippet using genanki or sqlite3 to pack these opcodes into hidden Anki note fields)
-• Bidirectional opcodes (whether the model itself should emit hidden opcodes like certainty scores that your backend strips before rendering)
+• Loss Masking Preservation: Because both AI_CHAR and USER_CHAR reside inside the system turn, LitGPT masks their tokens during loss calculation. The model learns to condition its weights on the build string (LaegnaTrainingDatabaseBuild144.21...) without learning to recite it.  
+• Domain Separation: During training, the model associates noisy or unverified answers with the alpha draft buggy opcode. At inference (runtime_mode=True), swapping that opcode shifts the model away from buggy training artifacts toward clean behavior.  
+• Pointer & Attachment Support: Including "POINTER": "db://..." inside <|op:meta|> lets your serving middleware intercept or inject external RAG attachments before the prompt hits the tokenizer, keeping raw pointers invisible to the user.  
+If you'd like to refine this pipeline further, let me know:  
+• Token registration (whether you want <|op:...|> added as true special tokens in the tokenizer vocabulary instead of plain text)  
+• Anki sync script (if you need a Python snippet using genanki or sqlite3 to pack these opcodes into hidden Anki note fields)  
+• Bidirectional opcodes (whether the model itself should emit hidden opcodes like certainty scores that your backend strips before rendering)  
 
 ---
 

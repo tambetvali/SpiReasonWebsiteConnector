@@ -49,8 +49,29 @@ GITHUB_CLIENT_ID = "Ov23liQTJH3IvbFoGGqL"
 X_CLIENT_ID = "qFzfPdfkOmMurBGsclroPNDa5"
 # Other providers, same pattern — id here, secret with `wrangler secret put`:
 #   GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID / FACEBOOK_CLIENT_ID / INSTAGRAM_CLIENT_ID
-# Provider connectors are OFF. Sign-in is by e-mail code (see LOGIN.md). To offer a provider again:
-# CONNECTORS = "github"   (comma-separated, or "all"; unset = none offered)
+#
+# ---- the login system: two switches, and that is all -----------------------------------------
+#
+#   EMAIL_LOGIN   "on" (default) or "off" — the e-mail letter: address, letter, link, password.
+#   CONNECTORS    "off" (default), a list ("github,google"), or "all" — the provider buttons.
+#
+# A provider appears only when BOTH are true: it is named in CONNECTORS and its own keys are set
+# (e.g. GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET). /api/config reports the result, so the page,
+# the manual and the code cannot disagree.
+EMAIL_LOGIN = "on"
+CONNECTORS = "off"
+# Secrets for a provider stay secrets: wrangler secret put GITHUB_CLIENT_SECRET
+
+# ---- moderation: off until a key is given -----------------------------------------------------
+# MODERATION = "auto" (default) picks Hugging Face if HF_TOKEN is set, else OpenAI if
+# OPENAI_API_KEY is set, else nothing. "huggingface", "openai" and "off" force the choice.
+# With no key the gate keeps only its local rules, and an anonymous message is published after one
+# local check instead of two engine checks. See ENVIRONMENT.md chapter 2.
+MODERATION = "auto"
+
+# ---- the store: the hosting server's own, nothing to set up ----------------------------------
+# On Cloudflare the data is in Durable Objects (SQLite). A Node host uses ./data, or DATABASE_URL
+# (Postgres) if it is given. No Atlas, no certificate, no account.
 # Mail for the sign-in letter. Resend is the service this project uses.
 #
 # RESEND_API_KEY is a SECRET and it is the one thing this file cannot carry: a key in a public

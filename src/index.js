@@ -12,7 +12,7 @@ const PLUGIN_ALIASES = {
   "/ChatViewPlug": "view", "/ChatViewPlug/": "view", "/chatviewplug": "view",
   "/ChatEditPlug": "edit", "/ChatEditPlug/": "edit", "/chateditplug": "edit",
 };
-import { startAuth, finishAuth, providerList, sessionOf } from "./auth.js";
+import { startAuth, finishAuth, providerList, sessionOf, configReport, emailLoginOn } from "./auth.js";
 import { signIn, linkLogin, setPassword } from "./mail.js";
 import { ROOM_KINDS, roomId, canReadRoom, canWriteRoom, canCreateRoom } from "./store.js";
 import { extractLinks } from "./links.js";
@@ -139,6 +139,13 @@ export default {
     const path = url.pathname;
 
     try {
+      // spireason.neocities.org/chat, or any page that puts the chat on its own path: the chat is
+      // what those addresses mean, so they get the chat rather than a 404.
+      if (path === "/chat" || path === "/chat/" || path === "/chat.html") {
+        const asset = await env.ASSETS.fetch(new URL("/chat.html", url));
+        if (asset && asset.ok) return asset;
+      }
+
       if (path === "/ws") {
         const room = url.searchParams.get("room") || "lobby";
         const forward = new URL(`https://chat/ws?room=${encodeURIComponent(room)}`);
@@ -177,12 +184,35 @@ export default {
         switch (path) {
           case "/api/health": return json({ ok: true, at: Date.now(), faces: ["/", "/chat", "/mcp/view", "/mcp/edit"] });
           case "/api/providers": return json(providerList(env));
+          // What the login system is right now: two switches, and for each way in, whether it is on.
+          case "/api/config": {
+            const config = configReport(env);
+            const hf = Boolean(env.HF_TOKEN);
+            const openai = Boolean(env.OPENAI_API_KEY);
+            return json({
+              ...config,
+              // Moderation is off until one of the two is given a key. The engine named here is the one
+              // that will be used: Hugging Face if it has a token, else OpenAI, else nothing.
+              moderation: { on: hf || openai, engine: hf ? "huggingface" : openai ? "openai" : null,
+                models: { huggingface: env.HF_MODERATION_MODEL || "unitary/toxic-bert",
+                          openai: "omni-moderation-latest" } },
+              // The data store is the hosting server's own, and it says which: the Durable Objects on
+              // Cloudflare, or a file, a Postgres or Mongo on a Node host. Nothing is required.
+              store: String(env.STORE || (env.REGISTRY ? "durable-objects"
+                : env.DATABASE_URL ? "postgres" : env.MONGODB_URI ? "mongodb" : "json")),
+            });
+          }
           // Sign-in: one address, one password box, one letter. No provider involved.
-          case "/api/signin": return signIn(request, env, body);
+          case "/api/signin": {
+            if (!emailLoginOn(env)) return json({ ok: false, sent: false,
+              error: "Signing in by e-mail is switched off on this site." }, 403);
+            return signIn(request, env, body);
+          }
           case "/api/password/set": return setPassword(request, env, body, session);
           // The old names answer the same way, so a page left open in a browser still works.
-          case "/api/email/start": return signIn(request, env, body);
-          case "/api/password/login": return signIn(request, env, body);
+          case "/api/email/start":
+          case "/api/password/login": return emailLoginOn(env) ? signIn(request, env, body)
+            : json({ ok: false, error: "Signing in by e-mail is switched off on this site." }, 403);
           case "/api/password/start": return signIn(request, env, body);
           // The chat, over plain HTTP: the page uses these so a message never depends on the socket.
           case "/api/chat/presence": {
@@ -209,6 +239,19 @@ export default {
             const saved = await chatApi(env, "/post", { ...body, room: body.room || "lobby", author: me, display });
             if (saved && saved.error && !saved.id) return json(saved, 400);
             return json(saved);
+          }
+          case "/api/chat/post/anonymous": {
+            // No account, so no one to ban: the gate judges the text twice before it is published.
+            return json(await chatApi(env, "/post/anonymous", {
+              room: body.room || "lobby", text: body.text, name: body.name,
+            }));
+          }
+          case "/api/purge": {
+            // Destroy my history: the messages, the presence, the picture, the votes I cast.
+            if (!session) return json(await chatApi(env, "/purge", { name: body.name }), 200);
+            const out = await chatApi(env, "/purge", { who: session.id });
+            await reg(env, "/purge", { id: session.id });
+            return json(out);
           }
           case "/api/chat/vote": {
             if (!me) return json({ error: "sign in first" }, 401);

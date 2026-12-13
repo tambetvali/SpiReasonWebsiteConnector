@@ -84,12 +84,26 @@ export class SpamGate extends DurableObject {
     }
   }
 
+  // Which engine, decided in one place: MODERATION=auto|huggingface|openai|off, and only a key
+  // makes an engine real. "auto" is Hugging Face when its token is there, else OpenAI.
+  engine() {
+    const asked = String(this.env.MODERATION || "auto").toLowerCase();
+    const hf = Boolean(this.env.HF_TOKEN);
+    const openai = Boolean(this.env.OPENAI_API_KEY);
+    if (asked === "off" || asked === "none") return null;
+    if (asked === "huggingface" || asked === "hf") return hf ? "huggingface" : null;
+    if (asked === "openai") return openai ? "openai" : null;
+    if (hf) return "huggingface";
+    if (openai) return "openai";
+    return null;
+  }
+
   async moderate(text) {
     const hf = this.env.HF_TOKEN;
     const key = this.env.OPENAI_API_KEY;
+    if (!this.engine()) return { kind: null, enforced: false, reasons: ["moderation is off (no HF_TOKEN or OPENAI_API_KEY)"] };
     if (this.budgetLeft() <= 0) return { kind: null, enforced: false, reasons: ["moderation budget spent for today"] };
-    if (hf) return this.moderateHf(text, hf);
-    if (!key) return { kind: null, enforced: false, reasons: ["no moderation key set (HF_TOKEN or OPENAI_API_KEY)"] };
+    if (this.engine() === "huggingface") return this.moderateHf(text, hf);
     this.spend();
     try {
       const res = await fetch("https://api.openai.com/v1/moderations", {
@@ -135,6 +149,26 @@ export class SpamGate extends DurableObject {
     }
     if (url.pathname === "/budget") {
       return json({ left: this.budgetLeft(), limit: Number(this.env.MODERATION_DAILY_LIMIT || 400) });
+    }
+    if (url.pathname === "/anon") {
+      // An anonymous message, judged twice and never by the person's account (they have none):
+      // the same text goes through the gate twice, and both answers must be clear of a violation.
+      // Anything doubtful keeps the message off the page: an anonymous visitor cannot be banned, so
+      // the only safe rule is to publish nothing that either check doubts.
+      const first = this.local(text) || await this.moderate(text);
+      if (first && first.kind) {
+        return json({ kind: first.kind, bit: FLAGS[first.kind.toUpperCase()] || 0, blocked: true,
+          reasons: [...(first.reasons || []), "first check"], engine: this.engine() });
+      }
+      const second = await this.moderate(text);
+      if (second && second.kind) {
+        return json({ kind: second.kind, bit: FLAGS[second.kind.toUpperCase()] || 0, blocked: true,
+          reasons: [...(second.reasons || []), "second check"], engine: this.engine() });
+      }
+      // No engine: the message goes through on the local rules alone, and the page says the check was
+      // only the local one. That is honest, and it is why the engine is worth switching on.
+      return json({ kind: null, bit: 0, blocked: false, engine: this.engine(),
+        reasons: this.engine() ? [] : ["local rules only: no moderation engine is configured"] });
     }
     if (url.pathname === "/message-verdict") {
       // Post-level verdict: what a single message carries, in flag bits.

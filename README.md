@@ -104,10 +104,25 @@ Providers without secrets are listed but disabled, so the site stays whole.
 
 ## Embedding on spireason.neocities.org
 
+The chat answers on `/chat`, so a Neocities page at `spireason.neocities.org/chat` can simply be the
+chat, and any other page can frame it:
+
 ```html
 <iframe src="https://<worker>/chat" style="width:100%;height:640px;border:0"
-        title="LaeGOS Connector chat" loading="lazy"></iframe>
+        title="LaeGOS Connector chat" loading="lazy" allow="fullscreen"></iframe>
 ```
+
+Inside the chat, **F11** (or the ⛶ button) asks for real full screen and **Esc** leaves it, with a
+short flash that says so. A browser that refuses full screen from inside a frame says that instead,
+and its own F11 still works.
+
+### Signed in, and signed out
+
+The bottom of the chat is one place. Signed out it holds the sign-in boxes: an address, a password and
+*Sign in*. The line under them turns red while the address is incomplete and becomes a clickable
+**Send the sign-in letter by e-mail** when it is complete. Signed in, the composer and the name row
+appear in exactly that place, and the sign-in panel is gone. *Destroy my history* deletes the
+visitor's messages, name, picture and votes, after one confirmation.
 
 ## Tabs on the site
 
@@ -173,8 +188,27 @@ Paste this on spireason.neocities.org, where the applet should stand:
 
 Every secret and variable the Worker reads, with the steps to get each token, is in
 **[ENVIRONMENT.md](ENVIRONMENT.md)**. Nothing has to be set for the site, the chat, the sockets,
-the presence and the MCP surfaces to work; the identity providers and the OpenAI moderation key are
-what turn on sign-in and enforced violations.
+the presence and the MCP surfaces to work.
+
+Three switches cover everything a person may want to turn on or off:
+
+| Switch | Default | What it does |
+| --- | --- | --- |
+| `EMAIL_LOGIN` | `on` | sign-in by e-mail letter (address → letter → link → optional password) |
+| `CONNECTORS` | `off` | provider buttons; a list such as `github,google`, or `all`. A provider also needs its own keys |
+| `MODERATION` | `auto` | `auto` (Hugging Face if `HF_TOKEN`, else OpenAI), `huggingface`, `openai`, or `off` |
+
+`GET /api/config` reports the result — which way in is on, every provider with its reason, the
+moderation engine and the store — so the page, this file and the code never disagree. Moderation is
+off until a key is given; with no key the gate keeps only its local rules and an anonymous message is
+published after one local check instead of two engine checks.
+
+### The store
+
+The data lives in the hosting server: **Durable Objects (SQLite)** on Cloudflare, declared in
+`wrangler.toml`, kept across deploys, nothing to set up. A Node host uses JSON files in `./data`, or
+`DATABASE_URL` (Postgres) if it is given. There is no Atlas and no certificate to fetch. `/api/config`
+reports which store is live.
 
 ## Deploying to Cloudflare Workers
 
@@ -216,3 +250,35 @@ moderation gate, or a trusted reporter) suspends it. Every user's verification i
 a user can switch their own off **in their own case only** — the stored profile keeps it — and
 the **Defaults** button in their profile puts every control back: verified, visible, presence
 shown, chat enabled, all three axes shown, nothing hidden.
+
+## For a developer joining later
+
+The whole site is one Worker and four faces, and the code is arranged by face, not by feature:
+
+| File | What it owns |
+| --- | --- |
+| `src/index.js` | the router: every `/api` route, the static files, `/ws`, `/chat`, the plugin addresses |
+| `src/chat.js` | the `ChatRoom` Durable Object: presence, history, posting, votes, pictures, purge |
+| `src/registry.js` | the `Registry` Durable Object: users, bits, visibility, bans, link books, sign-in links |
+| `src/spam.js` | the `SpamGate` Durable Object: local rules, then Hugging Face or OpenAI; `/anon` judges twice |
+| `src/auth.js` | the two login switches, `configReport()`, and the provider round trip |
+| `src/mail.js` | the letter: `signIn`, `linkLogin`, `setPassword`, `sendLetter`, `originOf` |
+| `src/bits.js` | the six bits, the eight trigrams, the hexagram |
+| `src/run.js` | the Node stand-in: the same classes over a JSON file, a Postgres, or Mongo |
+| `public/` | `index.html` (the site), `chat.html` (the chat), `password.html`, `embed.html` |
+
+**The rules a change has to keep:**
+
+1. **One source of truth per fact.** Which ways in are on is `configReport()` in `src/auth.js`; what a
+   message carries is `src/bits.js`; where the data lives is the Durable Object, never a copy.
+2. **The page never invents an answer.** No link, code or temporary password is printed when a letter
+   cannot leave: it says so.
+3. **One id, one element.** A duplicate `id` in `chat.html` once made the composer unfillable; ids are
+   unique and named for their job (`myNameText` shows, `myNameInput` edits).
+4. **Both hosts, one shape.** A call between objects is a real `Request`; the Node stand-in accepts the
+   same thing, so a fix on Cloudflare is a fix on Node.
+5. **Nothing irreversible without a confirmation.** Destroying history asks once; nothing else deletes.
+
+**Tests:** `node --test "tests/*.test.js"` (63 tests: bits, store, rooms, links, ecosystem).
+**Publish:** `python scripts/publish_to_github.py tambetvali/SpiReasonWebsiteConnector --message "…"`.
+**Deploy:** Cloudflare dashboard → Workers → `spireasonwebsiteconnector` → Deployments → newest commit.

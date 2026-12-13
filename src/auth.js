@@ -2,19 +2,46 @@
 // A provider without configured secrets is listed but disabled: the site stays whole
 // while keys are added with `wrangler secret put`.
 
-// CONNECTORS OFF (see LOGIN.md): every provider below refused to complete a sign-in from this site —
-// GitHub answers "redirect_uri" or "sign-in required", X refuses free apps, Google demands a phone,
-// and in an embedded frame the round trip is unusable. The code stays, wired and tested, so turning a
-// provider back on is one variable: CONNECTORS=github,google. Sign-in is by e-mail code meanwhile.
-// X needs nothing but its keys and they are set, so it stays on. Everything else is off until it is
-// named: CONNECTORS=github,google. "none" switches even X off.
-export const CONNECTORS_ON_BY_DEFAULT = [];   // none: sign-in is by e-mail code only, for now
-export const CONNECTORS_ENABLED = (env) => String(env.CONNECTORS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+// Two ways in, each behind one switch, and nothing else:
+//
+//   EMAIL_LOGIN = "on" | "off"   (default "on")   the e-mail letter: address, letter, link
+//   CONNECTORS  = "github,google" | "all" | "off" (default "off")   provider buttons, one per
+//                                                  provider that has its keys
+//
+// A provider's switch alone is not enough: it also needs GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
+// (and so on). The switch says "may be offered"; the keys say "can be offered"; both must be true
+// for a button to appear. That is the whole rule, and it is the same one /api/config reports.
+const ON = (v, fallback) => {
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  if (!s) return fallback;
+  return s !== "off" && s !== "false" && s !== "no" && s !== "0" && s !== "none";
+};
+
+export const emailLoginOn = (env) => ON(env.EMAIL_LOGIN, true);
+export const CONNECTORS_ENABLED = (env) =>
+  String(env.CONNECTORS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 export const connectorOn = (env, key) => {
   const list = CONNECTORS_ENABLED(env);
-  if (list.includes("none")) return false;
-  return list.includes(key) || list.includes("all") || CONNECTORS_ON_BY_DEFAULT.includes(key);
+  if (list.includes("off") || list.includes("none")) return false;
+  return list.includes(key) || list.includes("all");
 };
+
+// One place that says what the login system currently is, so the page, the manual and a developer
+// read the same answer: which ways in are on, and for each provider, why it is or is not there.
+export function configReport(env) {
+  const email = emailLoginOn(env);
+  const providers = providerList(env);
+  return {
+    email: { on: email, route: "/api/signin", link: "/auth/link" },
+    connectors: {
+      switch: String(env.CONNECTORS || "off"),
+      on: providers.some((p) => p.enabled),
+      providers,
+    },
+    // Any way in at all. If this is false the site is read-only: no one can sign in, and the page says so.
+    anyoneCanSignIn: email || providers.some((p) => p.enabled),
+  };
+}
 
 export const PROVIDERS = {
   google: { label: "Google", authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "openid email profile", id: "GOOGLE" },
@@ -33,13 +60,14 @@ export function providerList(env) {
   return Object.entries(PROVIDERS).map(([key, p]) => {
     if (!connectorOn(env, key)) {
       // Not offered, not greyed: absent. The reason is documented in LOGIN.md.
-      return { key, label: p.label, enabled: false, hasId: Boolean(env[`${p.id}_CLIENT_ID`]), hasSecret: Boolean(env[`${p.id}_CLIENT_SECRET`]), disabled: "connectors are off" };
+      return { key, label: p.label, enabled: false, hasId: Boolean(env[`${p.id}_CLIENT_ID`]),
+        hasSecret: Boolean(env[`${p.id}_CLIENT_SECRET`]), disabled: "switched off (CONNECTORS)" };
     }
     const id = env[`${p.id}_CLIENT_ID`] || env[`${key.toUpperCase()}_CLIENT_ID`];
     const secret = env[`${p.id}_CLIENT_SECRET`] || env[`${key.toUpperCase()}_CLIENT_SECRET`];
     // A secret on its own is half a key: the button cannot start a sign-in without the id, so the
     // list says plainly which half is there.
-    const ready = Boolean(id) && (Boolean(secret) || Boolean(p.publicClient));
+    const ready = Boolean(id) && (Boolean(secret) || Boolean(p.publicClient) || Boolean(p.pkce));
     const missing = ready ? [] : [
       ...(id ? [] : [`${p.id}_CLIENT_ID`]),
       ...(secret || p.publicClient ? [] : [`${p.id}_CLIENT_SECRET`]),

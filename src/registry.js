@@ -408,6 +408,15 @@ export class Registry extends DurableObject {
           const row = this.sql.exec("SELECT hash FROM passwd WHERE id = ?", String(body.id || "")).toArray()[0];
           return json(row ? { id: body.id, hash: row.hash } : { id: body.id, hash: "" });
         }
+        // A user asks for their history to be destroyed: the profile goes back to empty, the account
+        // stays (the address is how they sign in) but nothing of what they wrote is kept.
+        case "/purge": {
+          const id = String(body.id || "");
+          if (!id) return json({ error: "id required" }, 400);
+          this.sql.exec(`UPDATE users SET display = '', bio = '', avatar = '', banner = '', status = '',
+            bits = 0, seen_at = ? WHERE id = ?`, Date.now(), id);
+          return json({ ok: true });
+        }
         // A sign-in link, kept where the deployment can find it: taken once, then gone.
         case "/link/save": {
           const token = String(body.token || "");

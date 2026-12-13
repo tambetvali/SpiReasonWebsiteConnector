@@ -27,13 +27,24 @@ once you own a domain.
 | Cloudflare Email Service | an alternative sender, no other account | free plan: verified addresses only; $5/mo for strangers | `EMAIL` binding or `CLOUDFLARE_API_TOKEN` |
 | Hugging Face | moderation | yes | `HF_TOKEN` |
 | Postgres (optional) | state on a Node host, if you want a database there | yes | `DATABASE_URL` |
-| OpenAI | moderation, better calibrated | no, paid | `OPENAI_API_KEY` |
+| OpenAI | moderation, the alternative engine | no, paid | `OPENAI_API_KEY` |
 | Google, GitHub, Microsoft, Facebook, Instagram, X | provider sign-in — **all off** | conditions attached, see the section before chapter 5 | `*_CLIENT_ID` / `*_CLIENT_SECRET` |
 
-**The order matters.** Chapters 1 and 2 are what the live site needs. Chapter 3 is the database. Chapter
-4 is an optional paid service. Chapters 5 to 10 are the six provider logins, which are **switched off**
-— read the section before them to know why, and treat those chapters as reference for the day they come
-back.
+**The order matters.** Chapter 1 is what the live site needs (a letter cannot leave without it).
+Chapter 2 is moderation, which is **off until a key is given**. Chapter 3 is the store, which needs
+nothing. Chapter 4 is the other moderation engine. Chapters 5 to 10 are the six provider logins, each
+behind the `CONNECTORS` switch.
+
+**The two login switches** — the whole login system, in one place:
+
+| Switch | Default | What it does |
+| --- | --- | --- |
+| `EMAIL_LOGIN` | `on` | the e-mail letter: address, letter, link, optional password. `off` removes it. |
+| `CONNECTORS` | `off` | `github`, a list (`github,google`), or `all`. A provider also needs its own keys. |
+
+A provider button appears only when both are true: it is named in `CONNECTORS` **and** its
+`*_CLIENT_ID` / `*_CLIENT_SECRET` are set. `GET /api/config` answers with the result, so this manual,
+the page and the code cannot drift apart. With both off, the site is read-only and the page says so.
 
 ---
 
@@ -102,13 +113,19 @@ strangers on the free plan. That is Cloudflare's rule, not a setting here.
 The site then posts the letter to Cloudflare's own API. The same plan rule applies to where it may go,
 and the page says which rule stopped a letter instead of guessing.
 
-**Details:** no mail account means no letters, but the site is not blocked: the temporary password is
-printed in the Worker log (*Logs → Begin log stream*) and shown on the page marked as development. That
-is enough to finish and test everything; letters are the last thing to switch on.
+**Details:** there is no other way in. No mail service means no letters, and the page says so plainly
+(*"The sign-in letter could not be sent just now. Nothing was created."*) — it never prints a link, a
+code or a temporary password. That is deliberate: one real letter is the only door, so the page can
+never be used to find out who has an account.
 
-**Check:** in `/chat`, type an address and press **Sign in**. With the three values set, the line says
-*"Check your e-mail for a temporary password"* and a letter arrives. Without them, the line shows the
-password itself.
+**Check:** in `/chat`, type your address, click **Send the sign-in letter by e-mail**, and press Enter
+(the button does the same). The line says *"Open the letter we sent to …"*; the letter arrives within a
+few seconds, its link signs you in and opens the page where you set a password.
+
+**One limit worth knowing:** with Resend's test sender (`onboarding@resend.dev`) a letter can only be
+delivered to the address the Resend account itself belongs to. To sign in anybody else, verify a domain
+in Resend (*Domains → Add domain*) and set `MAIL_FROM` to an address on it, e.g.
+`LaeGOS Connector <hello@yourdomain>`.
 
 ---
 
@@ -132,6 +149,11 @@ Inference has a free tier and does the same job, so this is the default.
 | `MODERATION_DAILY_LIMIT` | `400` | calls a day, so a free tier is never run dry |
 
 **Where to get it:** <https://huggingface.co/settings/tokens> → *New token* → type **Read** → copy it.
+
+**Moderation is off until this chapter's token (or chapter 4's key) is given.** `MODERATION=auto`
+(default) takes Hugging Face when `HF_TOKEN` is set, else OpenAI when `OPENAI_API_KEY` is set, else
+nothing; `MODERATION=huggingface`, `openai` or `off` forces the choice. `/api/config` reports which
+engine is live.
 
 **Details:** the local rules run first (links, shouting, low-information repeats), so the free tier is
 not spent on obvious cases. A fresh enforced violation is kicked before any check at all. Between
@@ -440,6 +462,10 @@ Worker runs with the defaults.
 | `PRESENCE_RINGS` | `600,3600,21600,86400` | presence rings in seconds: 10 min, 1 hour, 6 hours, 24 hours |
 | `MODERATION_DAILY_LIMIT` | `400` | paid moderation calls allowed per UTC day |
 | `PUBLIC_ORIGIN` | `https://spireasonwebsiteconnector.tambetvali.workers.dev` (set in `wrangler.toml`) | the site's own public address. **The sign-in letters take their link from it**, so it must be the deployed address and never localhost. When the domain changes, change this one line. |
+| `EMAIL_LOGIN` | `on` | the e-mail letter, on or off |
+| `CONNECTORS` | `off` | provider buttons: a list, or `all` |
+| `MODERATION` | `auto` | which moderation engine, or `off` |
+| `STORE` | `durable-objects` on Cloudflare; `json`, `postgres` or `mongodb` on Node | what `/api/config` reports as the store. A Node host may name it; nothing has to be set |
 
 ---
 
@@ -451,13 +477,21 @@ Open this in a browser:
 https://spireasonwebsiteconnector.tambetvali.workers.dev/api/whoami
 ```
 
-The six providers report `enabled: false` with `"disabled": "connectors are off"` — that is correct
-while sign-in is by e-mail. Then open `/chat` and reload:
+Then open `/api/config`:
 
-- the sign-in strip shows **one address box** and a *Sign in* button, nothing else;
-- type an address and press it: either *"Check your e-mail for a temporary password"* (mail is set) or
-  the password shown on the page (no mail service yet);
-- type the password, press **Enter**, and the composer comes back with your name on it;
+```
+https://spireasonwebsiteconnector.tambetvali.workers.dev/api/config
+```
+
+It answers with the login system as it really is — `email.on`, `connectors.on`, every provider with
+its reason, `moderation.on` and its engine, and `store`. That one document is the truth for the page,
+this manual and the code. Then open `/chat` and reload:
+
+- the sign-in strip shows **one address box, one password box** and a *Sign in* button, nothing else;
+- a partial address turns the line under them red: *"Enter your e-mail in a correct format."*;
+- a complete one turns it into a link: *"Send the sign-in letter by e-mail."*;
+- click it (or press Enter): *"Open the letter we sent to …"*, and the letter arrives;
+- the link signs you in, and the composer appears **exactly where the sign-in boxes were**;
 - the strip under the header names only registered users, and the header shows three counts —
   people, guesses, bots.
 

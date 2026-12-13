@@ -213,6 +213,12 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     return list.slice(0, limit);
   }
 
+  roomOf(userId) {
+    if (!userId) return null;
+    const row = this.sql.exec("SELECT room FROM presence WHERE user_id = ?", userId).toArray()[0];
+    return row ? row.room : null;
+  }
+
   voteMessage(target, voter, value, voterBits) {
     this.sql.exec(
       `INSERT INTO vote (target, voter, value, voter_bits, created_at) VALUES (?, ?, ?, ?, ?)
@@ -346,6 +352,50 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         return json({ ok: true, name });
       }
       case "/history": return json(this.history(body.room || "lobby", body));
+      // An anonymous message: judged twice by the gate, then posted with no account behind it.
+      case "/post/anonymous": {
+        const room = body.room || "lobby";
+        const text = String(body.text || "").slice(0, 4000);
+        const name = String(body.name || "").trim().slice(0, 32) || "Anonymous";
+        if (!text.trim()) return json({ error: "empty message" }, 400);
+        let verdict = { blocked: false, bit: 0, engine: null };
+        try {
+          const res = await this.env.SPAM.get(this.env.SPAM.idFromName("gate"))
+            .fetch("https://gate/anon", { method: "POST", body: JSON.stringify({ text }) });
+          verdict = await res.json();
+        } catch { /* no gate: local rules did not run, and the answer says so */ }
+        if (verdict.blocked) {
+          return json({ error: "That message was not published: it did not pass the check.", blocked: true,
+            reasons: verdict.reasons || [], engine: verdict.engine || null }, 422);
+        }
+        this.drain();
+        const saved = this.post({ room, author: null, display: name, body: text, flags: verdict.bit || 0 });
+        if (!saved.error) await this.broadcast({ type: "message", message: saved });
+        return json({ ...saved, anonymous: true, engine: verdict.engine || null,
+          reasons: verdict.reasons || [] }, saved.error ? 400 : 200);
+      }
+      // A visitor asks for their own history to be destroyed: their messages, their presence, their
+      // picture. A signed-in visitor is matched by their id; an anonymous one by the name they chose.
+      case "/purge": {
+        const who = String(body.who || "");
+        const anonName = String(body.name || "");
+        if (!who && !anonName) return json({ error: "who is required" }, 400);
+        let removed = 0;
+        if (who) {
+          const rows = this.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE author = ?", who).toArray()[0];
+          removed += Number((rows && rows.n) || 0);
+          this.sql.exec("DELETE FROM messages WHERE author = ?", who);
+          this.sql.exec("DELETE FROM icon WHERE user_id = ?", who);
+          this.sql.exec("DELETE FROM presence WHERE user_id = ?", who);
+          this.sql.exec("DELETE FROM vote WHERE voter = ?", who);
+        } else {
+          const rows = this.sql.exec("SELECT COUNT(*) AS n FROM messages WHERE author IS NULL AND display = ?", anonName).toArray()[0];
+          removed += Number((rows && rows.n) || 0);
+          this.sql.exec("DELETE FROM messages WHERE author IS NULL AND display = ?", anonName);
+        }
+        await this.broadcast({ type: "history", messages: this.history(this.roomOf(who) || "lobby", { window: 86400 }) });
+        return json({ ok: true, removed });
+      }
       case "/rooms": return json(this.rooms());
       case "/post": {
         this.drain();

@@ -147,6 +147,14 @@ export class NodeRegistry {
         await this.col.write("links", data);
         return this.json({ ok: true });
       }
+      case "/purge": {
+        const users = await this.users();
+        if (users[body.id]) {
+          users[body.id] = { ...users[body.id], display: "", bio: "", avatar: "", banner: "", status: "", bits: 0 };
+          await this.saveUsers(users);
+        }
+        return this.json({ ok: true });
+      }
       case "/link/take": {
         const data = await this.col.read("links", {});
         const token = String(body.token || "");

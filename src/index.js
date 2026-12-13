@@ -78,8 +78,41 @@ function openapiDocument(origin) {
 // A call to a Durable Object. The object is handed a plain request: a route name, and a `json()`
 // that answers the body. Both hosts understand that shape, and neither has to build a Request.
 function rpc(url, body) {
-  return { method: "POST", url, headers: { "content-type": "application/json" },
-    json: async () => body || {}, text: async () => JSON.stringify(body || {}) };
+  // A real Request: a stub's fetch() rejects a look-alike object, which is what made every name,
+  // picture, post, history and presence call fail. The Node stand-in accepts a Request too.
+  return new Request(url, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body || {}) });
+}
+
+// The gate takes the same shape, for the same reason.
+function gateRequest(path, body) {
+  return new Request(`https://gate${path}`, { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+
+// The name people see: what they chose, else the part of the address before the @, never the address.
+function shownName(user, id) {
+  const chosen = user && user.display && user.display !== "Anonymous" ? user.display : "";
+  return chosen || (user && user.handle) || String(id || "").split("@")[0] || "user";
+}
+
+function fromBase64(text) {
+  try {
+    const bin = atob(String(text).replace(/\s+/g, ""));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch { return null; }
+}
+async function pictureResponse(res, maxAge) {
+  if (!res || !res.ok) return new Response("", { status: 404 });
+  const raw = new Uint8Array(await res.arrayBuffer());
+  const mime = res.headers.get("content-type") || "image/png";
+  const [a, b, c, d] = raw;
+  const realBytes = a === 0x89 || a === 0xff || a === 0x47 || (a === 0x52 && b === 0x49);
+  const bytes = realBytes ? raw : (fromBase64(new TextDecoder().decode(raw)) || raw);
+  return new Response(bytes, { status: 200,
+    headers: { "content-type": mime, "cache-control": `private, max-age=${maxAge}` } });
 }
 
 async function reg(env, path, body) {
@@ -133,7 +166,7 @@ async function addLink(env, { url, owner, collection = "default", visibility = "
   return record;
 }
 
-export default {
+const app = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -143,7 +176,13 @@ export default {
       // what those addresses mean, so they get the chat rather than a 404.
       if (path === "/chat" || path === "/chat/" || path === "/chat.html") {
         const asset = await env.ASSETS.fetch(new URL("/chat.html", url));
-        if (asset && asset.ok) return asset;
+        if (asset && asset.ok) {
+          // The interface layer (message layout, pictures, frame cookies) rides on the page.
+          const html = (await asset.text())
+            .replace("</body>", '<script src="/chat-ui.js?v=3"></script></body>');
+          return new Response(html, { status: 200, headers: {
+            "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+        }
       }
 
       if (path === "/ws") {
@@ -255,18 +294,29 @@ export default {
           // A message with an optional picture and its @mentions. The page sends the handles it
           // recognized; the room keeps the notification.
           case "/api/chat/post": {
+            // No session, no message: a name in the body is not a name anybody proved.
+            if (!session) return json({ error: "sign in to write here" }, 401);
             const handles = Array.isArray(body.handles) ? body.handles.slice(0, 8) : [];
-            const out = await chatApi(env, "/post", { room: body.room || "lobby", text: body.text,
-              author: session ? session.id : body.author, display: body.display, image: body.image || null,
-              handles });
-            return json(out);
+            const text = String(body.text || "").trim();
+            if (!text && !body.image) return json({ error: "empty message" }, 400);
+            const kick = await reg(env, "/kick", { id: session.id }).catch(() => null);
+            if (kick && kick.kicked) return json({ error: "a fresh enforced violation blocks posting" }, 403);
+            // The gate judges the words on this path too; a gate that is down does not stop a message.
+            let verdict = {};
+            if (text && env.SPAM) {
+              try { verdict = await (await env.SPAM.get(env.SPAM.idFromName("gate"))
+                .fetch(gateRequest("/check", { text, author: session.id }))).json(); } catch { verdict = {}; }
+            }
+            if (verdict && verdict.blocked) return json({ error: "That message was flagged and not posted." }, 422);
+            const user = await reg(env, "/user", { id: session.id }).catch(() => null);
+            const out = await chatApi(env, "/post", { room: body.room || "lobby", text, author: session.id,
+              display: shownName(user, session.id), image: body.image || null, handles,
+              flags: (verdict && verdict.bit) || 0 });
+            return json(out, out && out.error ? 400 : 200);
           }
           case "/api/chat/thumb": {
-            const res = await chatApiRaw(env, "/thumb", { id: body.id });
-            if (!res || !res.ok) return new Response("", { status: 404 });
-            return new Response(res.body, { status: 200, headers: {
-              "content-type": res.headers.get("content-type") || "image/png",
-              "cache-control": "private, max-age=86400" } });
+            const id = body.id || url.searchParams.get("id") || "";
+            return pictureResponse(await chatApiRaw(env, "/thumb", { id }), 86400);
           }
           // The numbers a "👤💬" button shows: new since you last looked, and since you last spoke.
           // No cookie needed: a page that has never signed in gets the plain total, and says so.
@@ -298,7 +348,7 @@ export default {
           case "/api/whoami/clear": {
             return new Response(JSON.stringify({ ok: true, id: null, anonymous: true }),
               { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store",
-                "set-cookie": "laegos_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" } });
+                "set-cookie": "laegos_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None" } });
           }
           case "/api/me": return json(session ? await reg(env, "/user", { id: session.id }) : { error: "anonymous" });
           case "/api/own-view": {
@@ -355,25 +405,19 @@ export default {
             // The page shows the composer from the cookie at once and asks this only for the name.
             // So the store gets one second and no more: a slow store must not leave the page waiting.
             const profile = await Promise.race([
-              reg(env, "/upsert", { id: session.id, email: session.email || "", display: session.name || "",
+              // No display here: a name the person chose is never overwritten by the provider's.
+              reg(env, "/upsert", { id: session.id, email: session.email || "", display: "",
                 provider: session.provider, providerId: session.id }).catch(() => null),
               new Promise((r) => setTimeout(() => r(null), 1000)),
             ]);
-            if (!profile) {
+            if (!profile || profile.error) {
               return json({ id: session.id, email: session.email || "", display: session.name || "",
                 name: session.name || "", providers: providerList(env), bits: 0,
                 warning: "the profile could not be read just now" });
             }
-            const saved = profile;
-            // The name the chat shows lives with the presence, and the presence gets a moment, no
-            // more: the profile's own name is good enough and never worth a waiting page.
-            const presence = await Promise.race([
-              chatApi(env, "/presence", { room: "lobby", viewer: session.id }).catch(() => ({})),
-              new Promise((r) => setTimeout(() => r({}), 800)),
-            ]);
-            const mine = ((presence && presence.online) || []).find((o) => o.user === session.id);
-            const name = (mine && !/^Anonymous \d+$/.test(mine.name) ? mine.name : "") || saved.display || session.name || "";
-            return json({ ...saved, display: name, providers: providerList(env) });
+            // The registry holds the name; "Anonymous" is its empty word, and the page says "you".
+            const chosen = profile.display && profile.display !== "Anonymous" ? profile.display : "";
+            return json({ ...profile, display: chosen || session.name || "", providers: providerList(env) });
           }
           case "/api/profile": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -469,19 +513,23 @@ export default {
             return json(await reg(env, "/handle", { id: session.id, wanted: body.handle || "", force: true }));
           }
           case "/api/name": {
-            if (!me) return json({ error: "sign in first" }, 401);
+            if (!session) return json({ error: "sign in first" }, 401);
             const name = String(body.name || "").trim().slice(0, 32);
             if (!name) return json({ error: "a name is needed" }, 400);
-            return json(await chatApi(env, "/name", { id: me, room: body.room || "lobby", name }));
+            // The registry keeps the name; the room is told so the strip shows it at once.
+            const saved = await reg(env, "/upsert", { id: session.id, display: name });
+            if (!saved || saved.error) return json({ error: "The name could not be saved." }, 502);
+            await chatApi(env, "/name", { id: session.id, room: body.room || "lobby", name }).catch(() => null);
+            return json({ ok: true, name });
           }
           case "/api/icon/save": {
-            if (!me) return json({ error: "sign in first" }, 401);
-            return json(await chatApi(env, "/icon/save", { id: me, bytes: body.bytes, mime: body.mime }));
+            if (!session) return json({ error: "sign in first" }, 401);
+            const saved = await chatApiRaw(env, "/icon/save", { id: session.id, bytes: body.bytes, mime: body.mime });
+            return json(await saved.json().catch(() => ({ error: "The picture could not be saved." })), saved.status);
           }
           case "/api/icon": {
-            const id = new URL(request.url).searchParams.get("id") || body.id || me;
-            const res = await chatApiRaw(env, "/icon", { id });
-            return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") || "image/png", "cache-control": "private, max-age=300" } });
+            const id = url.searchParams.get("id") || body.id || me;
+            return pictureResponse(await chatApiRaw(env, "/icon", { id }), 300);
           }
           case "/api/post": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -490,8 +538,8 @@ export default {
             const text = String(body.body || "").trim();
             if (!text) return json({ error: "empty message" }, 400);
             const verdict = await (async () => {
-              const res = await env.SPAM.get(env.SPAM.idFromName("gate")).fetch({ method: "POST", url: "https://gate/check",
-                json: async () => ({ text, author: session.id }) });
+              const res = await env.SPAM.get(env.SPAM.idFromName("gate"))
+                .fetch(gateRequest("/check", { text, author: session.id }));
               return res.json();
             })();
             if (verdict && verdict.blocked) return json({ error: "message flagged and not posted" }, 400);
@@ -518,7 +566,7 @@ export default {
           }
           case "/api/message-votes": return json(await chatApi(env, "/votes", body));
           case "/api/budget": {
-            const res = await env.SPAM.get(env.SPAM.idFromName("gate")).fetch("https://gate/budget", { method: "POST", body: "{}" });
+            const res = await env.SPAM.get(env.SPAM.idFromName("gate")).fetch(gateRequest("/budget", {}));
             return json(await res.json());
           }
           case "/api/presence": {
@@ -619,5 +667,21 @@ export default {
     } catch (err) {
       return json({ error: String(err && err.message || err) }, 500);
     }
+  },
+};
+
+// The chat is framed by spireason.neocities.org, and a SameSite=Lax cookie is never sent there. One
+// wrapper, so no route has to remember: a session cookie leaves as SameSite=None; Secure.
+export default {
+  async fetch(request, env) {
+    const res = await app.fetch(request, env);
+    if (res.status === 101) return res;   // a socket upgrade has no headers to rewrite
+    const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+    if (!cookies.some((c) => /^laegos_session=[^;]/.test(c))) return res;
+    const headers = new Headers(res.headers);
+    headers.delete("set-cookie");
+    for (const c of cookies) headers.append("set-cookie",
+      /^laegos_session=[^;]/.test(c) ? c.replace(/SameSite=Lax/i, "SameSite=None") : c);
+    return new Response(res.body, { status: res.status, headers });
   },
 };

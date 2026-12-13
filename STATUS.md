@@ -136,6 +136,29 @@ written down but still needs something — usually a deploy by you, a key, or a 
 
 ---
 
+## 3a. Claude's patch — applied, and where each piece sits
+
+The report itself is in **`docs/CLAUDE-REPORT.md`** (unchanged, as written). The patch
+(`chat-cycle.patch`) was applied **by hand, hunk by hunk**, because the repository had moved on since
+the base it was cut from. This is the map: what changed, and what points at what.
+
+| Claude's finding | Where it lives now | What it points at |
+| --- | --- | --- |
+| 1. `rpc()` handed a look-alike to a stub | `src/index.js` → `rpc()` and the new `gateRequest()` | every `reg()` and `chatApi()` call, and both gate calls (`/check`, `/budget`) |
+| 2. `repaintLog()` / `showAll` undefined | **new file** `public/chat-ui.js` | loaded by `src/index.js` on the `/chat` route (`<script src="/chat-ui.js?v=3">`), so `chat.html` needs no edit |
+| 3. History answer shape | already answered in `chat.html` (reads the list); `chat-ui.js` takes the same list | the socket's `hello` and `/api/chat/history` |
+| 4. Name | `src/index.js` → `/api/name` writes the registry (`/upsert`) then tells the room; `/api/whoami` no longer puts the provider's name over the chosen one | `src/registry.js` (`display`), `src/chat.js` (`/name`, presence `display`) |
+| 5. Pictures | `src/chat.js` → `saveThumb()` returns whether it kept the bytes, `/post` passes `image`/`handles` on the socket path, avatar limit 24 KB → **256 KB**; `src/index.js` → `pictureResponse()` decodes base64 or passes bytes | `/api/chat/thumb` (query or body `id`), `/api/icon` |
+| 6. Spoofing | `src/index.js` → `/api/name`, `/api/icon/save`, `/api/chat/post` require the **session**, not `body.viewer`/`author` | `src/auth.js` session cookie |
+| 7. Frames | `src/index.js` → the default export is now a wrapper: a `laegos_session` cookie leaves as `SameSite=None; Secure` | `src/auth.js` (which sets it), the Neocities iframe |
+| 8. @mentions by handle | `src/index.js` → `/api/mentions`, `/api/mentions/seen` resolve the handle from the profile | `src/chat.js` (`/mentions`, the `mention` table) |
+| 9. The gate on HTTP posts | `src/index.js` → `/api/chat/post` runs `/kick`, then the gate's `/check`, and carries the flag | `src/spam.js` |
+
+**What is still open from Claude's list** (added to section 3): the session cookie is unsigned
+base64 JSON — anyone can forge one, so an `HMAC` secret is the highest-priority change; `slug()` in
+`registry.js` is used by `/handle`, which Claude's `claimHandle()` now bypasses; and short links
+(`/s/<ending>`) are only a plan.
+
 ## 4. Rules the work keeps
 
 1. **One source of truth per fact.** Which ways in are on is `configReport()`; what a message carries

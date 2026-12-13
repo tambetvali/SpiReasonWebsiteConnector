@@ -223,11 +223,11 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       "INSERT INTO messages (id, room, author, display, body, created_at, flag) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id, room, author, display || "Anonymous", text, Date.now(), flags & 63,
     );
-    if (image) this.saveThumb(id, image);
+    const kept = image ? this.saveThumb(id, image) : false;
     for (const handle of handles || []) this.notify(handle, { id, room, author, display, text });
     // `at` and `text` are the two names everything else reads; `body` and `createdAt` are kept for the
     // older callers, so one message has one shape wherever it is shown.
-    return { id, room, author, display: display || "Anonymous", body: text, text, thumb: Boolean(image),
+    return { id, room, author, display: display || "Anonymous", body: text, text, thumb: kept,
              at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
   }
 
@@ -428,8 +428,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       case "/icon/save": {
         const id = String(body.id || "");
         const bytes = body.bytes || "";
-        // 24 KB is a 64×64 PNG three times over: enough for a face, too little for a payload.
-        if (!id || bytes.length > 24 * 1024 * 1.4) return json({ error: "too big" }, 413);
+        // 256 KB, the same as a picture on a message (base64 is about a third larger than the bytes).
+        if (!id || bytes.length > 256 * 1024 * 1.4) return json({ error: "That picture is larger than 256 KB." }, 413);
         const mime = String(body.mime || "image/png");
         if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) return json({ error: "images only" }, 415);
         this.sql.exec(`INSERT INTO icon (user_id, mime, bytes, updated_at) VALUES (?, ?, ?, ?)
@@ -535,7 +535,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         this.drain();
         // `body.text` is what the page sends; `body.body` is what the socket uses. One message.
         const saved = this.post({ room: body.room || "lobby", author: body.author, display: body.display,
-          body: body.text || body.body, flags: body.flags || 0 });
+          body: body.text || body.body, flags: body.flags || 0,
+          image: body.image || null, handles: Array.isArray(body.handles) ? body.handles : [] });
         if (!saved.error) await this.broadcast({ type: "message", message: saved });
         return json(saved, saved.error ? 400 : 200);
       }

@@ -410,7 +410,24 @@ export class Registry extends DurableObject {
         }
         // A user asks for their history to be destroyed: the profile goes back to empty, the account
         // stays (the address is how they sign in) but nothing of what they wrote is kept.
-        case "/purge": {
+        // @username: made from the address or the name, kept unique, and the same one every time.
+      case "/handle": {
+        const id = String(body.id || "");
+        if (!id) return json({ error: "id required" }, 400);
+        const row = this.sql.exec("SELECT handle FROM users WHERE id = ?", id).toArray()[0];
+        if (row && row.handle && !body.force) return json({ ok: true, handle: row.handle });
+        const wanted = String(body.wanted || body.handle || "").trim();
+        const base = slug(wanted || id.split("@")[0] || "user");
+        let handle = base;
+        for (let n = 2; n < 999; n++) {
+          const taken = this.sql.exec("SELECT id FROM users WHERE handle = ?", handle).toArray()[0];
+          if (!taken || taken.id === id) break;
+          handle = base + n;
+        }
+        this.sql.exec("UPDATE users SET handle = ? WHERE id = ?", handle, id);
+        return json({ ok: true, handle });
+      }
+      case "/purge": {
           const id = String(body.id || "");
           if (!id) return json({ error: "id required" }, 400);
           this.sql.exec(`UPDATE users SET display = '', bio = '', avatar = '', banner = '', status = '',

@@ -21,6 +21,16 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY, room TEXT, author TEXT, display TEXT, body TEXT,
       created_at INTEGER, flag INTEGER DEFAULT 0)`);
+    // One picture per message, at most 256 KB, kept beside the words and served by the room.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS thumb (
+      message_id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, updated_at INTEGER)`);
+    // Who was mentioned in a message: the notification is a row here, not a push to nobody.
+    // Where each person last was: the browser's own copy can be cleared, this one cannot be lost.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS seen (
+      user_id TEXT PRIMARY KEY, last_seen INTEGER, last_mine INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS mention (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, handle TEXT, message_id TEXT,
+      room TEXT, author TEXT, display TEXT, body TEXT, created_at INTEGER, seen INTEGER DEFAULT 0)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS presence (
       user_id TEXT, room TEXT, last_seen INTEGER, anonymous INTEGER DEFAULT 0,
       PRIMARY KEY (user_id, room))`);
@@ -170,19 +180,61 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     };
   }
 
-  post({ room, author, display, body, flags = 0 }) {
+  post({ room, author, display, body, flags = 0, image = null, handles = [] }) {
     const text = String(body || "").slice(0, 4000);
-    if (!text.trim()) return { error: "empty message" };
+    // A picture on its own is a message too: a clip with no caption is still something said.
+    if (!text.trim() && !image) return { error: "empty message" };
     if (flags & FLAGS.VIOLATION) return { error: "blocked: violation (enforced)" };
     const id = crypto.randomUUID();
     this.sql.exec(
       "INSERT INTO messages (id, room, author, display, body, created_at, flag) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id, room, author, display || "Anonymous", text, Date.now(), flags & 63,
     );
+    if (image) this.saveThumb(id, image);
+    for (const handle of handles || []) this.notify(handle, { id, room, author, display, text });
     // `at` and `text` are the two names everything else reads; `body` and `createdAt` are kept for the
     // older callers, so one message has one shape wherever it is shown.
-    return { id, room, author, display: display || "Anonymous", body: text, text,
+    return { id, room, author, display: display || "Anonymous", body: text, text, thumb: Boolean(image),
              at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
+  }
+
+  saveThumb(messageId, image) {
+    const bytes = image.bytes || "";
+    const mime = String(image.mime || "image/png");
+    // 256 KB as the person asked, counted before the base64 padding the transport adds.
+    if (!messageId || !bytes || bytes.length > 256 * 1024 * 1.4) return false;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) return false;
+    this.sql.exec(`INSERT INTO thumb (message_id, mime, bytes, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(message_id) DO UPDATE SET mime = excluded.mime, bytes = excluded.bytes`,
+      messageId, mime, bytes, Date.now());
+    return true;
+  }
+
+  // One mention, one row for the person mentioned. The page reads its own list; nothing is pushed
+  // to a stranger, and the same message never notifies the same person twice.
+  notify(handle, message) {
+    const h = String(handle || "").toLowerCase();
+    if (!h) return;
+    const seen = this.sql.exec("SELECT id FROM mention WHERE handle = ? AND message_id = ?", h, message.id).toArray()[0];
+    if (seen) return;
+    this.sql.exec(`INSERT INTO mention (user_id, handle, message_id, room, author, display, body, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      message.author || null, h, message.id, message.room, message.author || null,
+      message.display || "", String(message.text || "").slice(0, 200), Date.now());
+  }
+
+  // What is waiting for one handle: the newest first, and a count of what has not been read.
+  notifications(handle) {
+    const h = String(handle || "").toLowerCase();
+    const rows = this.sql.exec(
+      "SELECT * FROM mention WHERE handle = ? ORDER BY created_at DESC LIMIT 50", h).toArray();
+    return { handle: h, unread: rows.filter((r) => !r.seen).length, items: rows };
+  }
+
+  seen(handle, upTo) {
+    this.sql.exec("UPDATE mention SET seen = 1 WHERE handle = ? AND created_at <= ?",
+      String(handle || "").toLowerCase(), upTo || Date.now());
+    return { ok: true };
   }
 
   history(room, { window = 86400, sort = "time", filter = "none", hideFlags, limit = 100 } = {}) {
@@ -191,7 +243,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
       room, since, Math.min(limit * 4, 500),
     ).toArray();
-    let list = rows.map((m) => ({ ...m, text: m.body, at: m.created_at, flags: m.flag || 0 }));
+    let list = rows.map((m) => ({ ...m, text: m.body, at: m.created_at, flags: m.flag || 0,
+      thumb: Boolean(this.sql.exec("SELECT 1 AS y FROM thumb WHERE message_id = ?", m.id).toArray()[0]) }));
     // Two filters and no more: leave everything in, drop the doubtful, or drop the violations.
     const keep = (m) => {
       const flags = Number(m.flags || 0);
@@ -342,6 +395,45 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
           id, mime, bytes, Date.now());
         return json({ ok: true });
       }
+      // The picture of one message, and its small version: the page shows a thumbnail in the list and
+      // the full picture when the message is opened, so a big clip is never loaded twice.
+      case "/thumb": {
+        const row = this.sql.exec("SELECT mime, bytes FROM thumb WHERE message_id = ?",
+          String(body.id || "")).toArray()[0];
+        if (!row) return new Response("", { status: 404 });
+        return new Response(row.bytes, { headers: { "content-type": row.mime || "image/png",
+          "cache-control": "private, max-age=86400" } });
+      }
+      case "/mentions": return json(this.notifications(body.handle));
+      case "/since/mark": {
+        // The button was clicked: from now on, "new" starts here.
+        const who = String(body.viewer || "guest");
+        this.sql.exec(`INSERT INTO seen (user_id, last_seen, last_mine) VALUES (?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET last_seen = excluded.last_seen`,
+          who, Number(body.lastSeen || Date.now()), Number(body.lastMine || 0));
+        return json({ ok: true });
+      }
+      case "/since": {
+        // body: { viewer, lastSeen, lastMine }
+        const room = body.room || "lobby";
+        const since = Number(body.lastSeen || 0);
+        const mine = Number(body.lastMine || 0);
+        const one = (after) => Number((this.sql.exec(
+          "SELECT COUNT(*) AS n FROM messages WHERE room = ? AND created_at > ?", room, after).toArray()[0] || {}).n || 0);
+        const lastMessage = Number((this.sql.exec(
+          "SELECT MAX(created_at) AS t FROM messages WHERE room = ?", room).toArray()[0] || {}).t || 0);
+        const lastMine = Number((this.sql.exec(
+          "SELECT MAX(created_at) AS t FROM messages WHERE room = ? AND author = ?", room, String(body.viewer || "")).toArray()[0] || {}).t || 0);
+        // The stored mark and the one the page sent: the later of the two is what "new" means.
+        const row = this.sql.exec("SELECT last_seen, last_mine FROM seen WHERE user_id = ?",
+          String(body.viewer || "")).toArray()[0] || {};
+        const seenAt = Math.max(Number(row.last_seen || 0), since);
+        const spokeAt = Math.max(Number(row.last_mine || 0), mine, lastMine);
+        return json({ room, total: one(0), sinceLastSeen: one(seenAt), sinceLastMine: one(spokeAt),
+          sinceTen: one(Date.now() - 600000), sinceFive: one(Date.now() - 300000),
+          lastMessage, lastMine, at: Date.now() });
+      }
+      case "/mentions/seen": return json(this.seen(body.handle, body.upTo));
       // A name the visitor chose. It replaces "Anonymous N" everywhere they appear.
       case "/name": {
         const id = String(body.id || "");

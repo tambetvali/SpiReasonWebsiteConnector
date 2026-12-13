@@ -232,14 +232,6 @@ export default {
             sort: body.sort === "significance" ? "significance" : "time",
             filter: ["none", "flags", "violation"].includes(body.filter) ? body.filter : "none",
           }));
-          case "/api/chat/post": {
-            if (!me) return json({ error: "sign in first" }, 401);
-            const user = await reg(env, "/user", { id: me });
-            const display = body.display || (user && (user.display || user.handle)) || me;
-            const saved = await chatApi(env, "/post", { ...body, room: body.room || "lobby", author: me, display });
-            if (saved && saved.error && !saved.id) return json(saved, 400);
-            return json(saved);
-          }
           case "/api/chat/post/anonymous": {
             // No account, so no one to ban: the gate judges the text twice before it is published.
             return json(await chatApi(env, "/post/anonymous", {
@@ -252,6 +244,45 @@ export default {
             const out = await chatApi(env, "/purge", { who: session.id });
             await reg(env, "/purge", { id: session.id });
             return json(out);
+          }
+          // A message with an optional picture and its @mentions. The page sends the handles it
+          // recognized; the room keeps the notification.
+          case "/api/chat/post": {
+            const handles = Array.isArray(body.handles) ? body.handles.slice(0, 8) : [];
+            const out = await chatApi(env, "/post", { room: body.room || "lobby", text: body.text,
+              author: session ? session.id : body.author, display: body.display, image: body.image || null,
+              handles });
+            return json(out);
+          }
+          case "/api/chat/thumb": {
+            const res = await chatApiRaw(env, "/thumb", { id: body.id });
+            if (!res || !res.ok) return new Response("", { status: 404 });
+            return new Response(res.body, { status: 200, headers: {
+              "content-type": res.headers.get("content-type") || "image/png",
+              "cache-control": "private, max-age=86400" } });
+          }
+          // The numbers a "👤💬" button shows: new since you last looked, and since you last spoke.
+          // No cookie needed: a page that has never signed in gets the plain total, and says so.
+          case "/api/chat/since": {
+            return json(await chatApi(env, "/since", { room: body.room || "lobby",
+              viewer: session ? session.id : "", lastSeen: body.lastSeen || 0, lastMine: body.lastMine || 0 }));
+          }
+          case "/api/chat/since/mark": {
+            return json(await chatApi(env, "/since/mark", { viewer: session ? session.id : (body.viewer || "guest"),
+              lastSeen: body.lastSeen || Date.now(), lastMine: body.lastMine || 0 }));
+          }
+          case "/api/mentions": {
+            if (!session) return json({ unread: 0, items: [] });
+            return json(await chatApi(env, "/mentions", { handle: body.handle || session.email }));
+          }
+          case "/api/mentions/seen": {
+            if (!session) return json({ ok: false });
+            return json(await chatApi(env, "/mentions/seen", { handle: body.handle || session.email }));
+          }
+          case "/api/handle": {
+            if (!session) return json({ handle: null });
+            const out = await reg(env, "/handle", { id: session.id, wanted: body.wanted || session.email });
+            return json({ ...out, handle: out && out.handle ? out.handle : null });
           }
           case "/api/chat/vote": {
             if (!me) return json({ error: "sign in first" }, 401);
@@ -426,6 +457,10 @@ export default {
           // Posting without a socket: a serverless function cannot hold one, so the page
           // sends here and the next read picks the message up.
           // A visitor's own name and small picture. Both are trivial: one field, one file.
+          case "/api/handle/save": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            return json(await reg(env, "/handle", { id: session.id, wanted: body.handle || "", force: true }));
+          }
           case "/api/name": {
             if (!me) return json({ error: "sign in first" }, 401);
             const name = String(body.name || "").trim().slice(0, 32);

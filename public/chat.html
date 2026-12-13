@@ -129,6 +129,22 @@
     padding: 8px 14px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none;
     transition: opacity .2s ease, transform .2s ease; z-index: 50; }
   #flashNote.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #mentionList { position: fixed; z-index: 95; display: none; background: var(--paper);
+    border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 22px rgba(0,0,0,.4);
+    padding: 3px; min-width: 180px; }
+  #mentionList button { display: block; width: 100%; text-align: left; border: 0; background: none;
+    color: var(--ink); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+  #mentionList button.on { background: var(--soft); }
+  .bell { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 13px;
+          background: var(--soft); color: var(--ink); cursor: pointer; }
+  .bell b, #bellN { color: #e8837b; font-weight: 700; margin-left: 2px; }
+  #notices { position: absolute; right: 8px; top: 40px; z-index: 96; width: min(340px, 92vw);
+    background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 6px;
+    box-shadow: 0 10px 26px rgba(0,0,0,.45); }
+  #notices a { display: block; padding: 5px 7px; border-radius: 7px; color: var(--ink);
+    text-decoration: none; font-size: 13px; }
+  #notices a:hover { background: var(--soft); }
+  #notices .who { color: var(--muted); }
   #say button[type=submit] { flex: 0 0 auto; }
   #say button[type=submit][disabled] { opacity: .45; cursor: default; }
   /* A box that grows with the words, up to six lines, then scrolls: never taller than the chat. */
@@ -159,6 +175,18 @@
                font-size: 13px; text-decoration: none; color: var(--ink); line-height: 1.2; }
   #say .door:hover { border-color: var(--accent); color: var(--accent); }
   .grow { flex: 1 1 auto; min-width: 0; }
+  /* A picture in a message: big beside a short sentence, small beside a long text. */
+  .said { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+  .said.short { align-items: center; }
+  .said.short .thumb { max-height: 168px; max-width: 240px; }
+  .said.long .thumb { max-height: 56px; max-width: 72px; object-fit: cover; border-radius: 7px; }
+  .said.short .body { font-size: 1.08em; }
+  .said img.thumb { border-radius: 9px; border: 1px solid var(--line); display: block; }
+  #say .clip { flex: 0 0 auto; padding: 2px 7px; font-size: 13px; border: 1px solid var(--line);
+               border-radius: 7px; cursor: pointer; line-height: 1.3; }
+  #say .clip:hover { border-color: var(--accent); }
+  #say #clipPeek { height: 22px; border-radius: 4px; border: 1px solid var(--line); }
+  #say #clipClear { padding: 1px 5px; font-size: 12px; }
   .counts { display: inline-flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .counts span { white-space: nowrap; }
   .one.more { color: var(--muted); }
@@ -176,6 +204,7 @@
     .here { display: none !important; }
     #log { padding: 4px 8px; }
     .msg { padding: 3px 0; }
+  .msg.hit { background: rgba(232,199,106,.14); border-radius: 8px; }
   }
   @media (max-height: 300px) {
     header b { font-size: 12px; }
@@ -186,7 +215,7 @@
 <script data-preview>window.LAEGOS_PREVIEW = true;</script>
 </head>
 <body>
-<header>
+<header id="chat" style="scroll-margin-top: 64px">
   <b><img src="/img/laegna-small.png" alt="" width="20" height="22" />Lobby</b>
   <div class="rings" id="rings"></div>
 <div class="here" id="here"></div>
@@ -209,11 +238,14 @@
   </div>
   <span class="grow"></span>
   <span class="counts" id="counts" title="people, guesses, bots"></span>
+  <button type="button" id="moreBtn" class="bell" title="A few messages from each person, or everything">a few from each</button>
   <span class="hint" id="whoami">anonymous</span>
+  <button type="button" id="bell" class="bell" title="People who mentioned you" hidden>&#128276;<span id="bellN"></span></button>
+  <div id="notices" hidden></div>
 </header>
 
 
-<div id="log"></div>
+<div id="log" tabindex="-1"></div>
 
 <div class="consent" id="consent">
   Show that you are here to other users? Your answer is cached in this browser until it expires.
@@ -234,6 +266,10 @@
     <button type="button" data-wrap="*" title="Italic (*text*)"><i>I</i></button>
     <button type="button" data-wrap="`" title="Code (`text`)"><code>{ }</code></button>
     <button type="button" id="emojiBtn" title="Emoticon">&#9786;</button>
+    <label class="clip" for="clipInput" title="A picture, at most 256 KB">&#128206;</label>
+    <input type="file" id="clipInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+    <button type="button" id="clipClear" title="Remove the picture" hidden>&#10005;</button>
+    <img id="clipPeek" alt="" hidden />
     <span class="emojis" id="emojis" hidden>
       <button type="button">&#128512;</button><button type="button">&#128513;</button>
       <button type="button">&#128525;</button><button type="button">&#128578;</button>
@@ -267,6 +303,7 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const RINGS = [[600, "10 min"], [3600, "1 hour"], [21600, "6 hours"], [86400, "24 hours"]];
+let allMessages = [];
 const CACHE_KEY = "laegos_presence_consent";
 const CACHE_TTL = 24 * 3600 * 1000; // prune after a day
 const BIT = { trust: 4, verified: 2, interesting: 1 };
@@ -463,7 +500,10 @@ function messageNode(m) {
     (m.suspicious ? ` <span class="flag">suspicious</span>` : "") +
     ` <span class="votes"><button type="button" class="pos" title="Accept">Accept</button>` +
     `<button type="button" class="report" title="Report">Report</button></span>` +
-    `<div class="body">${renderBody(m.text || m.body || "")}</div>`;
+    `<div class="said ${(m.text || m.body || "").length <= 90 ? "short" : "long"}">` +
+    (m.thumb ? `<a href="/api/chat/thumb?id=${encodeURIComponent(m.id)}" target="_blank" rel="noopener">` +
+      `<img class="thumb" loading="lazy" alt="" src="/api/chat/thumb?id=${encodeURIComponent(m.id)}" /></a>` : "") +
+    `<div class="body">${renderBody(m.text || m.body || "")}</div></div>`;
   el.querySelector(".pos").onclick = () => vote(m.id, "interesting", 1);
   el.querySelector(".report").onclick = () => vote(m.id, "interesting", -1);
   return el;
@@ -543,7 +583,7 @@ async function sendMessage(e) {
   if (e) e.preventDefault();
   const box = $("#body");
   const text = box.value.trim();
-  if (!text) return;
+  if (!text && !pendingClip) return;
   if (!identity.user) { paintSignedIn(false); return; }
   box.value = "";
   paintSend();
@@ -551,9 +591,12 @@ async function sendMessage(e) {
   try {
     const res = await fetch("/api/chat/post", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ room: currentRoom(), text, author: identity.user, display: identity.display }),
+      body: JSON.stringify({ room: currentRoom(), text, author: identity.user, display: identity.display,
+        image: pendingClip, handles: handlesIn(text) }),
     });
     const data = await res.json();
+    if (data && data.id) { pendingClip = null; $("#clipPeek").hidden = true; $("#clipPeek").src = "";
+      $("#clipClear").hidden = true; $("#clipInput").value = ""; }
     if (data && data.id) addMessage({ ...data, display: identity.display }, false);
     else { box.value = text; paintSend(); growBox(); }   // refused: the words are not lost
   } catch {
@@ -576,11 +619,12 @@ function connect() {
       if (data.type === "hello") {
         const log = $("#log");
         log.innerHTML = "";
-        const list = (data.history || []).slice().sort((a, b) => (a.at || 0) - (b.at || 0));
-        for (const m of list) addMessage(m, false);
+        allMessages = (data.history || []).slice().sort((a, b) => (a.at || 0) - (b.at || 0));
+        repaintLog();
         requestPresence();
       } else if (data.type === "message" && data.message) {
-        addMessage(data.message, false);
+        allMessages.push(data.message);
+        repaintLog();
         requestPresence();
       } else if (data.type === "presence") {
         renderPresence(data);
@@ -591,16 +635,139 @@ function connect() {
   } catch { setTimeout(connect, 4000); }
 }
 
+// ---- a picture on a message, and @names ---------------------------------------------------------
+// One clip at a time, read in the browser and sent with the words. 256 KB, as asked: refused with a
+// sentence rather than a silent nothing.
+let pendingClip = null;
+
+$("#clipInput").addEventListener("change", () => {
+  const file = $("#clipInput").files && $("#clipInput").files[0];
+  if (!file) return;
+  if (file.size > 256 * 1024) {
+    $("#meNote").textContent = "That picture is " + Math.round(file.size / 1024) + " KB. 256 KB is the most one message can carry.";
+    $("#clipInput").value = "";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || "");
+    pendingClip = { mime: file.type || "image/png", bytes: dataUrl.split(",")[1] || "" };
+    const peek = $("#clipPeek");
+    peek.src = dataUrl;
+    peek.hidden = false;
+    $("#clipClear").hidden = false;
+    paintSend();
+  };
+  reader.readAsDataURL(file);
+});
+$("#clipClear").onclick = () => {
+  pendingClip = null;
+  $("#clipInput").value = "";
+  $("#clipPeek").hidden = true;
+  $("#clipPeek").src = "";
+  $("#clipClear").hidden = true;
+  paintSend();
+};
+
+// @name: a dropdown of the people who are here and the people in the catalog, filtered as you type.
+// Enter or a click accepts a name; Escape leaves the word as it is.
+let mentionAt = -1;
+let mentionPick = 0;
+let mentionList = [];
+let handleIndex = { at: 0, list: [] };
+
+async function refreshHandles() {
+  if (Date.now() - handleIndex.at < 60000) return handleIndex.list;
+  try {
+    const [people, users] = await Promise.all([
+      fetch("/api/catalog?limit=200", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+      fetch("/api/chat/presence", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room: currentRoom() }) }).then((r) => r.json()).catch(() => ({})),
+    ]);
+    const byHandle = new Map();
+    for (const u of (users && users.users) || (people && people.users) || []) {
+      const h = u.handle || (u.id && u.id.includes("@") ? u.id.split("@")[0] : null);
+      if (h) byHandle.set(String(h).toLowerCase(), { handle: h, display: u.display || u.name || h });
+    }
+    for (const o of (users && users.online) || []) {
+      const h = o.handle || (o.user && o.user.includes("@") ? o.user.split("@")[0] : null);
+      if (h) byHandle.set(String(h).toLowerCase(), { handle: h, display: o.name || h });
+    }
+    handleIndex = { at: Date.now(), list: [...byHandle.values()] };
+  } catch { /* the dropdown simply has nothing to offer */ }
+  return handleIndex.list;
+}
+
+function mentionBox() {
+  let box = document.getElementById("mentionList");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "mentionList";
+    document.body.appendChild(box);
+  }
+  return box;
+}
+
+async function updateMention() {
+  const box = $("#body");
+  const before = box.value.slice(0, box.selectionStart);
+  const m = before.match(/(^|\s)@([a-z0-9-]{0,24})$/i);
+  const list = mentionBox();
+  if (!m) { list.style.display = "none"; mentionAt = -1; return; }
+  const typed = m[2].toLowerCase();
+  const people = (await refreshHandles()).filter((p) => p.handle.toLowerCase().startsWith(typed));
+  mentionList = people.slice(0, 6);
+  mentionAt = box.selectionStart - typed.length - 1;
+  if (!mentionList.length) { list.style.display = "none"; return; }
+  mentionPick = 0;
+  list.innerHTML = mentionList.map((p, i) =>
+    `<button type="button" data-i="${i}" class="${i === 0 ? "on" : ""}">@${escapeHtml(p.handle)}` +
+    `<span class="hint"> ${escapeHtml(p.display)}</span></button>`).join("");
+  for (const b of list.querySelectorAll("button")) b.onclick = () => acceptMention(Number(b.dataset.i));
+  const at = box.getBoundingClientRect();
+  list.style.display = "block";
+  list.style.left = Math.max(6, at.left) + "px";
+  list.style.top = Math.max(6, at.top - list.offsetHeight - 6) + "px";
+}
+
+function acceptMention(i) {
+  const pick = mentionList[i];
+  if (!pick || mentionAt < 0) return;
+  const box = $("#body");
+  const caret = box.selectionStart;
+  box.value = box.value.slice(0, mentionAt) + "@" + pick.handle + " " + box.value.slice(caret);
+  box.selectionStart = box.selectionEnd = mentionAt + pick.handle.length + 2;
+  box.focus();
+  mentionBox().style.display = "none";
+  mentionAt = -1;
+  paintSend();
+  growBox();
+}
+
+function handlesIn(text) {
+  return [...String(text).matchAll(/(^|\s)@([a-z0-9-]{2,24})/gi)].map((m) => m[2].toLowerCase());
+}
+
 $("#say").addEventListener("submit", sendMessage);
 // Enter in the message box sends. Shift+Enter is still a new line, if the box ever grows to take one.
 $("#body").addEventListener("keydown", (e) => {
+  const list = document.getElementById("mentionList");
+  const open = list && list.style.display === "block" && mentionList.length;
+  if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    mentionPick = (mentionPick + (e.key === "ArrowDown" ? 1 : mentionList.length - 1)) % mentionList.length;
+    for (const b of list.querySelectorAll("button")) b.classList.toggle("on", Number(b.dataset.i) === mentionPick);
+    return;
+  }
+  if (open && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); acceptMention(mentionPick); return; }
+  if (open && e.key === "Escape") { e.preventDefault(); list.style.display = "none"; mentionAt = -1; return; }
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); }
 });
 // Nothing to send: the button says so by being greyed out, and lights the moment there is.
 function paintSend() {
   const box = $("#body");
   const btn = $("#sendBtn");
-  if (box && btn) btn.disabled = !box.value.trim();
+  if (box && btn) btn.disabled = !(box.value.trim() || pendingClip);
 }
 // The box grows with the words, to six lines, then scrolls. One rule, no fixed heights.
 function growBox() {
@@ -614,7 +781,8 @@ function growBox() {
   box.style.height = Math.min(widest, Math.round(line * 6 + padding + border)) + "px";
   box.style.overflowY = widest > line * 6 + padding + border ? "auto" : "hidden";
 }
-$("#body").addEventListener("input", () => { paintSend(); growBox(); });
+$("#body").addEventListener("input", () => { paintSend(); growBox(); updateMention(); });
+$("#body").addEventListener("click", () => { const l = document.getElementById("mentionList"); if (l) l.style.display = "none"; });
 $("#body").addEventListener("paste", () => setTimeout(growBox, 0));
 window.addEventListener("resize", growBox);
 if (window.ResizeObserver) new ResizeObserver(() => growBox()).observe($("#body"));
@@ -895,6 +1063,41 @@ if (early) {
 } else {
   paintSignedIn(false);
 }
+// Mentions: the room keeps them, the page asks for its own and shows a number.
+async function pollNotices() {
+  if (!identity || !identity.user) return;
+  try {
+    const data = await (await fetch("/api/mentions", { cache: "no-store" })).json();
+    const bell = $("#bell");
+    if (!data || !data.unread) { bell.hidden = true; $("#notices").hidden = true; return; }
+    bell.hidden = false;
+    $("#bellN").textContent = String(data.unread);
+    const box = $("#notices");
+    box.innerHTML = (data.items || []).slice(0, 8).map((n) =>
+      `<a href="#m-${encodeURIComponent(n.message_id)}" data-msg="${escapeHtml(n.message_id)}">` +
+      `<span class="who">${escapeHtml(n.display || n.author || "someone")}</span> ` +
+      `${escapeHtml(String(n.body || "").slice(0, 80))}</a>`).join("");
+    for (const a of box.querySelectorAll("a")) {
+      a.onclick = (e) => {
+        e.preventDefault();
+        const el = document.querySelector(`[data-id="${a.dataset.msg}"]`);
+        if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("hit");
+          setTimeout(() => el.classList.remove("hit"), 1400); }
+        box.hidden = true;
+        fetch("/api/mentions/seen", { method: "POST" }).catch(() => {});
+      };
+    }
+  } catch { /* the bell simply stays as it was */ }
+}
+$("#bell").onclick = () => { const box = $("#notices"); box.hidden = !box.hidden; };
+$("#moreBtn").onclick = () => {
+  showAll = !showAll;
+  $("#moreBtn").textContent = showAll ? "everything" : "a few from each";
+  repaintLog();
+};
+setInterval(pollNotices, 45000);
+setTimeout(pollNotices, 4000);
+
 identify().then(connect);
 setInterval(requestPresence, 60000);
 </script>

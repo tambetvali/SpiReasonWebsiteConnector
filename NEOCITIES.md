@@ -1,0 +1,189 @@
+# The "👤💬" button on spireason.neocities.org — what to copy, and where
+
+This page answers every question about the one button in the top bar of
+<https://spireason.neocities.org/>: what it does now, what it does after the change, which files to
+paste into Neocities, and what to leave alone.
+
+The button is **one self-contained block**: some HTML, a small style, a small script. It does not
+depend on the connector's page, on a framework or on a build step. Paste it where the old button is
+and the work is done.
+
+---
+
+## 1. Where it goes
+
+Neocities pages are plain HTML files. The button lives in the top bar, which is usually a fixed
+`<header>` or a `<div class="topbar">` that every page shares (Neocities' *index.html* plus each page
+that repeats it, or a template if you use one).
+
+**Copy this block into the top bar, exactly where the old "👤💬" button was:**
+
+```html
+<!-- LaeGOS top bar: the chat button, its dropdown, and the count. Nothing else is needed. -->
+<div id="laegos-bar">
+  <a id="laegos-chat" href="https://spireasonwebsiteconnector.tambetvali.workers.dev/chat"
+     target="_blank" rel="noopener" title="Open the chat">
+    <span class="ico">👤💬</span>
+    <span id="laegos-count" class="count" hidden></span>
+    <span id="laegos-new" class="new" hidden>new</span>
+  </a>
+  <button id="laegos-more" type="button" aria-haspopup="true" aria-expanded="false"
+          title="More">▾</button>
+  <div id="laegos-menu" hidden>
+    <a href="https://spireasonwebsiteconnector.tambetvali.workers.dev/chat"
+       target="_blank" rel="noopener">Chatbox</a>
+    <a href="https://spireasonwebsiteconnector.tambetvali.workers.dev/#profile"
+       target="_blank" rel="noopener">User tambetvali Profile / Links</a>
+  </div>
+</div>
+
+<style>
+  #laegos-bar { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+  #laegos-bar a, #laegos-bar button { text-decoration: none; color: inherit; }
+  #laegos-chat { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+                 border-radius: 6px; }
+  #laegos-chat:hover { background: rgba(255,255,255,.12); }
+  #laegos-bar .ico { font-size: 1em; }
+  #laegos-bar .count { font-size: .8em; font-weight: 700; }
+  #laegos-bar .count.zero { opacity: .5; font-weight: 400; }
+  #laegos-bar .new { font-size: .7em; color: #e8837b; font-weight: 700; letter-spacing: .04em; }
+  #laegos-more { border: 0; background: none; cursor: pointer; font-size: .9em; padding: 0 4px;
+                 line-height: 1; }
+  #laegos-menu { position: absolute; top: 100%; right: 0; z-index: 60; min-width: 220px;
+                 background: #fff; color: #111; border: 1px solid rgba(0,0,0,.15);
+                 border-radius: 8px; box-shadow: 0 8px 22px rgba(0,0,0,.25); padding: 4px; }
+  #laegos-menu a { display: block; padding: 6px 9px; border-radius: 6px; font-size: .9em; }
+  #laegos-menu a:hover { background: rgba(0,0,0,.06); }
+  @media (prefers-color-scheme: dark) {
+    #laegos-menu { background: #171c26; color: #e9eef7; border-color: rgba(255,255,255,.16); }
+    #laegos-menu a:hover { background: rgba(255,255,255,.09); }
+  }
+</style>
+
+<script>
+/* The same static behaviour as before: the button is a link, not a script. Only the number and the
+   word "new" are filled in, and if the network is down they stay empty and nothing else changes. */
+(function () {
+  var API = "https://spireasonwebsiteconnector.tambetvali.workers.dev";
+  var chat = document.getElementById("laegos-chat");
+  var count = document.getElementById("laegos-count");
+  var fresh = document.getElementById("laegos-new");
+  var more = document.getElementById("laegos-more");
+  var menu = document.getElementById("laegos-menu");
+
+  /* A tick: ▾ opens the two links, clicking anywhere else closes it. */
+  more.addEventListener("click", function (e) {
+    e.stopPropagation();
+    var open = menu.hidden;
+    menu.hidden = !open;
+    more.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  document.addEventListener("click", function () { menu.hidden = true;
+    more.setAttribute("aria-expanded", "false"); });
+
+  /* The numbers. Stored in this browser, and mirrored on the server so clearing the browser is not
+     a way to lose what is new. */
+  var KEY = "laegos_bar_mark";
+  var mark = { lastSeen: 0, lastMine: 0 };
+  try { mark = JSON.parse(localStorage.getItem(KEY)) || mark; } catch (e) { /* private mode */ }
+
+  function ask() {
+    fetch(API + "/api/chat/since", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ room: "lobby", lastSeen: mark.lastSeen || 0, lastMine: mark.lastMine || 0 })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || typeof d.sinceLastSeen !== "number") return;
+      /* The main number: everything after the last message you have not seen. If you have never been
+         here, it is the whole room. It is a number, not a badge, so "0" is shown quietly. */
+      count.hidden = false;
+      count.textContent = String(d.sinceLastSeen);
+      count.className = "count" + (d.sinceLastSeen ? "" : " zero");
+      /* "new" is the last five minutes, and only while something is unread. */
+      fresh.hidden = !(d.sinceLastSeen > 0 && d.sinceFive > 0);
+    }).catch(function () { /* offline: no number, no word, and the link still works */ });
+  }
+
+  chat.addEventListener("click", function () {
+    var now = Date.now();
+    mark.lastSeen = now;
+    try { localStorage.setItem(KEY, JSON.stringify(mark)); } catch (e) { /* private mode */ }
+    fetch(API + "/api/chat/since/mark", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lastSeen: now, lastMine: mark.lastMine || 0 }) }).catch(function () {});
+    count.hidden = true; fresh.hidden = true;
+  });
+
+  ask();
+  setInterval(ask, 60000);
+})();
+</script>
+```
+
+Paste it as one piece. The three parts belong together: the `div` gives the elements, the `style`
+makes it look like the bar it sits in, and the `script` fills in the numbers.
+
+---
+
+## 2. What the numbers mean
+
+| What you see | What it counts |
+| --- | --- |
+| the number beside 👤💬 | messages after **the last message you have not seen** — if you have never opened the chat, the whole room |
+| the red word **new** | shown only while something is unread **and** it arrived in the **last 5 minutes** |
+| both empty | nothing is waiting for you |
+
+The count is deliberately three numbers in one:
+
+- **after your own last message** — "did anybody answer me?";
+- **after the last message you looked at** — "what came while I was away?";
+- **in the last 10 minutes** — the live part, which the chat itself shows with its "10 min" ring.
+
+The page keeps your mark in the browser *and* sends it to the connector (`/api/chat/since/mark`), so
+clearing the browser's storage does not make a month of messages look new. A visitor who has never
+signed in has no account to mark; for them the number is the plain count of the room, which is honest
+and needs no cookie.
+
+---
+
+## 3. The anchor: jumping to the chat without hiding its top
+
+The chat page has an anchor with an id, and the page itself leaves room for a fixed bar:
+
+- the id is **`chat`** on the chat page (`https://…workers.dev/chat#chat`);
+- the chat page's own top area is **sticky**, and the scroll target is padded by `scroll-margin-top`
+  so a fixed bar of up to **64 px** never covers it.
+
+To link to the chat from a long page of your own, use:
+
+```html
+<a href="https://spireasonwebsiteconnector.tambetvali.workers.dev/chat#chat">the chat</a>
+```
+
+If your Neocities page has its own fixed top bar, add this once to that page's style, so an anchor
+inside the page lands below the bar:
+
+```css
+:target { scroll-margin-top: 64px; }
+```
+
+(64 px is the height of the bar in the block above. If your bar is taller, use its height.)
+
+---
+
+## 4. What does not change
+
+- The button is still a **link**: no script is needed to make it work, and the dropdown items are
+  links too, opening in a new tab as before.
+- The old behaviour is kept exactly: 👤💬 opens the chat, the tick shows the two destinations.
+- Nothing is loaded from a third party: one request to the connector, every minute, and nothing else.
+
+---
+
+## 5. Where the code lives
+
+| File | What it holds |
+| --- | --- |
+| `NEOCITIES.md` (this file) | the block above, and what each part does |
+| `public/chat.html` | the chat page, with the `#chat` anchor and the sticky top area |
+| `src/index.js` | `/api/chat/since` and `/api/chat/since/mark` |
+| `src/chat.js` | the counts: since you looked, since you spoke, ten minutes, five minutes |

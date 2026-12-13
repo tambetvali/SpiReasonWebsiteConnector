@@ -314,23 +314,26 @@ export default {
           // so the same e-mail through any provider is the same person with the same bits.
           case "/api/whoami": {
             if (!session) return json({ id: null, anonymous: true, providers: providerList(env) });
-            // A session is not a licence to fail: if the registry is unhappy, the visitor is still
-            // signed in, and says so instead of the page hanging on "Signing in…".
-            let saved;
-            try {
-              saved = await reg(env, "/upsert", {
-                id: session.id, email: session.email || "", display: session.name || "",
-                provider: session.provider, providerId: session.id,
-              });
-            } catch (err) {
-              console.error("[whoami]", err);
+            // The page shows the composer from the cookie at once and asks this only for the name.
+            // So the store gets one second and no more: a slow store must not leave the page waiting.
+            const profile = await Promise.race([
+              reg(env, "/upsert", { id: session.id, email: session.email || "", display: session.name || "",
+                provider: session.provider, providerId: session.id }).catch(() => null),
+              new Promise((r) => setTimeout(() => r(null), 1000)),
+            ]);
+            if (!profile) {
               return json({ id: session.id, email: session.email || "", display: session.name || "",
-                providers: providerList(env), warning: "the profile could not be read just now" });
+                name: session.name || "", providers: providerList(env), bits: 0,
+                warning: "the profile could not be read just now" });
             }
-            // The name the chat shows lives with the presence: the one they chose wins over the
-            // one an e-mail address implies.
-            const presence = await chatApi(env, "/presence", { room: "lobby", viewer: session.id });
-            const mine = (presence.online || []).find((o) => o.user === session.id);
+            const saved = profile;
+            // The name the chat shows lives with the presence, and the presence gets a moment, no
+            // more: the profile's own name is good enough and never worth a waiting page.
+            const presence = await Promise.race([
+              chatApi(env, "/presence", { room: "lobby", viewer: session.id }).catch(() => ({})),
+              new Promise((r) => setTimeout(() => r({}), 800)),
+            ]);
+            const mine = ((presence && presence.online) || []).find((o) => o.user === session.id);
             const name = (mine && !/^Anonymous \d+$/.test(mine.name) ? mine.name : "") || saved.display || session.name || "";
             return json({ ...saved, display: name, providers: providerList(env) });
           }

@@ -333,13 +333,28 @@ function paintMe() {
   };
 }
 
+// The cookie is the truth, and the page can read it without asking anybody: the session's payload is
+// base64 JSON with the id inside. So the right half of the page is drawn before the first paint, and
+// the server is asked afterwards only for the name and the picture.
+function sessionInCookie() {
+  try {
+    const raw = document.cookie.split("; ").find((c) => c.startsWith("laegos_session="));
+    if (!raw) return null;
+    let value = decodeURIComponent(raw.slice("laegos_session=".length));
+    const pad = value.length % 4 ? "=".repeat(4 - (value.length % 4)) : "";
+    const json = atob(value.replace(/-/g, "+").replace(/_/g, "/") + pad);
+    const data = JSON.parse(json);
+    return data && data.id ? data : null;
+  } catch { return null; }
+}
+
 async function identify() {
   let signedIn = false;
   try {
     // A slow answer is not an answer: after eight seconds the page stops waiting and says so,
     // rather than leaving "Signing in…" on the screen forever.
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const timer = setTimeout(() => ctrl.abort(), 5000);
     const me = await (await fetch("/api/whoami", { signal: ctrl.signal, cache: "no-store" })).json();
     clearTimeout(timer);
     if (me && me.providers) renderSignIn(me.providers);
@@ -355,7 +370,15 @@ async function identify() {
       paintMe();
       return;
     }
-  } catch { /* stay anonymous */ }
+  } catch {
+    // No answer is not a reason to show the sign-in boxes to somebody who is signed in: the cookie
+    // said so, and the composer stays. Only a real answer from the server may take it away.
+    if (identity && identity.user) {
+      if (identity.presenceVisible === null) $("#consent").classList.add("on");
+      return;
+    }
+  }
+  if (identity && identity.user && !signedIn) return;   // still signed in, just quiet
   identity = { user: null, display: anonName(), anonymous: true, presenceVisible: consentState() };
   $("#whoami").textContent = identity.display;
   paintSignedIn(false);
@@ -654,7 +677,7 @@ async function signInNow(e) {
   const email = $("#emailAddr").value.trim();
   const password = $("#passBox").value;
   if (!email) { note.textContent = "An e-mail address is needed."; return; }
-  note.textContent = password ? "Signing in…" : "Sending a link to your e-mail…";
+  note.textContent = password ? "Signing you in…" : "Sending the sign-in letter…";
   let res;
   try {
     res = await fetch("/api/signin", {
@@ -681,7 +704,10 @@ async function signInNow(e) {
     if (res.ok && data.ok) {
       // Signed in: the row goes away at once, and the name arrives a moment later. Nothing hangs.
       // No word about it: the panel goes and the composer takes its place, which is the answer.
-      await identify();
+      identity = { user: (data.id || (identity && identity.user) || "signed-in"), display: "you",
+        anonymous: false, presenceVisible: null, bits: 0 };
+      paintSignedIn(true);
+      identify();
       connect();
       requestPresence();
       return;
@@ -860,6 +886,15 @@ fetch("/api/config", { cache: "no-store" })
   .then((c) => { loginConfig = c; paintSignInLine(); })
   .catch(() => { /* the panel keeps its own words */ });
 
+const early = sessionInCookie();
+if (early) {
+  identity = { user: early.id, display: "you", anonymous: false, presenceVisible: null, bits: 0 };
+  paintSignedIn(true);
+  $("#whoami").textContent = "you";
+  paintMe();
+} else {
+  paintSignedIn(false);
+}
 identify().then(connect);
 setInterval(requestPresence, 60000);
 </script>

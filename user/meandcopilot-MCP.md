@@ -44,7 +44,7 @@ After these parts, I consider the basic implementation done and it's supporting 
 
 ## MCP Interfaces, Robots, and the Future of Coffee Conversations
 
-The previous sections introduced the idea of Laegna Web Coffee as a lightweight, AI-assisted communication system. The next step is defining how people, bots, channels, archives, and recommendations interact in practice.
+The [previous sections](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/copilot-MANIFEST.md) introduced the idea of Laegna Web Coffee as a lightweight, AI-assisted communication system. The next step is defining how people, bots, channels, archives, and recommendations interact in practice.
 
 The following ideas are less about chat itself and more about creating an environment where discussion remains discoverable, understandable, and sustainable over long periods of time.
 

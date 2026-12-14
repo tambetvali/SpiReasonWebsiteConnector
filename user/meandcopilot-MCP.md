@@ -1,5 +1,7 @@
 ***CoPilot continues, with my short chapter at the end:***
 
+- [Appendix Part considers the Future Prospect](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/MCP-prospectual-future.md)
+
 ## MCP Interfaces, Robots, and the Future of Coffee Conversations
 
 The [previous sections](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/copilot-MANIFEST.md) introduced the idea of Laegna Web Coffee as a lightweight, AI-assisted communication system. The next step is defining how people, bots, channels, archives, and recommendations interact in practice.

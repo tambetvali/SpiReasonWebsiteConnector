@@ -281,4 +281,4 @@ It is designed as an experiment in sustainable online conversation, combining op
 
 ---
 
-[Continue reading...](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/copilot-MANIFEST.md)
+[Continue reading...](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/meandcopilot-MCP.md)

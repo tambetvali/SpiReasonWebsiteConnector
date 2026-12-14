@@ -28,3 +28,27 @@ My second task now went to Claude Sonnet of Anthropic:
 * Add the priority order:
    * Malicious bit actually removes the post - metabot's assertment is enforced, administrators can set the bit and if power users set it, it gets some maliciousness score. Bits, in this end calculation, become scores - 6 bits become 6 floating point scores, and the numbers should be scopes of 4 such as $4^{score}$, not linear number, and actual score should be shown by combining them in way that minus three levels are relative to $H_{ext}$ down from external collapse projected to zero and below; $H_{int}$ continues to positive zone. In this, try to find nice number from -10 to 10, projecting 0 to 5 and 0 to -5 linearly, and 5 to 10 and -5 to -10 in exponent-linearized way, and making the scale symmetric to -2 to 2, which are linearization's internal measure later multiplied by 5 - because in -2 to 2 it's symmetric, but -10 to 10 make calculation complex. This score could be calculated for posts and users.
 * Each user sees the common 6 scores in one color, personalized 6 scores in another color, and enforced 6 bits in last color - either set as priority to appear in end of prioritized que, or set as filtered out but still visible to administrators or even superusers - this probably needs another AI discussion to decide that, where *the administrator AI can set it to be visible for some users*, maybe even *given their context* for example the malicious user reported back to this administrator and he went to verify some AI wrong - for example reported for this kind of crime, but actually misunderstood as solution was right there. The administrator can specify this to the AI, and instruct user further, and maybe they remove the user ban but keep the post ban, maybe they require rephrasing, etc.
+
+---
+
+It did not fix all bugs in first go so I added:
+
+> Notice also - I should remain logged in in all three interfaces, neocities and it's /chat should use iframe so the cache should be shared by each, once I log in. Log off should be possible, and for logged in users they should be able to choose their status - visible, invisible, active.
+> 
+> "a few from each" - this button is currently statically on, but it should be possible to see prioritized messages at end on second column or right tab of the chat view, and same content in time-ordered manner in first column at left, this button should disappear.
+> 
+> To log off, user can click button.
+> 
+> My name was not set from last session, altough when I did set it it remembered the image - name and picture should be permanently there after setting them, and influence all one's messages.
+> 
+> One should be able to set their unique username and change it later, so that it changes for all messages, and refer to other users. If they enter e-mails in main room, those appear non-encrypted only to their interesting, trusted or verified other users.
+> 
+> Users can set up their own chat rooms *and remove them*, but those rooms must have "username/" prefix. Username is optional, but necessary to create such rooms. One can start private chat, and invite other users, and when open - it appears in place of "condenced", priority-bottom-up-ordered screen, so it gets tabs. Main chatroom has tabs for rooms one opened and chatrooms are linkable.
+> 
+> User *can* create chatrooms not owned by them, but everybody can set topic and icon of such rooms. AI must be able to set subtopic and keep a little wiki page with links and other data associated with each chatroom or private chat. Metabot AI can close private chats which contain threats etc., and report the incidents to administrators or we can find out, where, later.
+> 
+> Make sure people can talk - are the messages saved in database? I saw number along my name of invisible messages I posted so I think so. I said *it's critical that we can already chat, and make it work, so the most critical thing is to remove the **enforced filters** and make all messages in timely order appear at initial view, and fill all the chat space in "Realtime" tab which must be second tab after "Selection" tab, which contains both realtime view and significant-at-bottom view*.
+> 
+> Signinicant-at-bottom view should have "x" for every message, which marks it read and moves upwards so that it's not at straight end, but *does not make it disappear or go higher from it's group*, rather it's *not highlighted but at it's normal priority position after reading, for finding in it's general importance-group rather than it's specific outstanding importance*.
+
+Now I'm out of credits again and we need to wait until 4:30, which is 4 hours 45 minutes, until new credits are added and it starts this task. I also have to click "continue" so it's approximate, but uses approximately the same credits anyway - I don't know exactly the free credit system.

@@ -278,3 +278,7 @@ That is precisely why the project exists.
 Laegna Web Coffee is not designed as a finished platform.
 
 It is designed as an experiment in sustainable online conversation, combining open knowledge, lightweight moderation, AI assistance, and long-term archival thinking into a single evolving communication ecosystem.
+
+---
+
+[Continue reading...](https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/user/copilot-MANIFEST.md)

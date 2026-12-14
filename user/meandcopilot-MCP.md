@@ -1,46 +1,4 @@
-# MCP interfaces and robots
-
-Imagine the chat interface like this:
-- Two tabs: "Journal" and "Advertiser";
-  - Journal always contains real time chat and even sticky banners move back in time.
-    - It keeps sticky banners, such as AI moderation enforced warning, at the end, if it's single journal view.
-    - First, "Advertised" tab shows journal at left, and advertiser at right side.
-    - Second, "Journal and journey" shows only the journal, but shows sticky advertisements to user for some time inside their period of immediate focus and activity, i.e. entering and changing the input and next 5 seconds, where visibility time is counting after first 4 continuous seconds.
-  - Internal two tabs used by visible two tabs:
-    - Advertiser:
-      - Has necessary sticky banners at the end.
-      - Has messages upvoted by user and administration at the end.
-      - Each message has "X" which sets it as read; it goes to it's relative, same position, but in read block before unread block, mixed with unread messages at least 40 steps back because that far, one might not want to set them read.
-        - Possibly, set tasks such as references to read something, movies and videos, as "done" or "undone", open polls etc. in later versions, by enabling extensions. This is advanced feature not yet considered.
-  - Two tabs "Laegna" and "SpiReason":
-    - One or another could be selected
-    - User messages go to selected tab and messages from selected tab are visible.
-  - One tab "Laegna Cosmos":
-    - This selects "Laegna", "SpiReason" and "Cosmos", where in Cosmos one can discuss each of the rest; user messages are directed to Cosmos, but messages from each tab are visible; if directly replied, answer goes to sender tab.
-  - "LaegnaAI" is third, special tab, and it's aligned at end of the bar, while others are in close groups with short separator at the beginning:
-    - "Laegna AI" - this limits conversation to Laegna AI, because this is not necessarily Laegna or SpiReason, and engineering rule matters that it only conveys practical topics such as code, products and real-life matters, and not philosophy, theoretical science or deep life experiences; the latter are done outside the hobby, work or average general interest time of an engineer. "Laegna Latin" is the last tab, and here Laegna and SpiReason are discussed, and Laegna AI topics are yet visible, but unless replies, the messages go to Laegna Latin channel - Laegna and SpiReason are given *in limits of believability of classic science, where notation when it needs explanation as such, is also explained in it's terms.* - where letters like I, O, A, E can still be used, but should be locally labeled with their significance and meaning in given context, and what they mean in classic expressions. Laegna-specific expressions need explanation each time.
-- On left bar, the channels at tab selector repeat, along with checkboxes and all the rest, while:
-  - Favourite channels come next, and they contain combination of AI intelligence, at least some like 6 user-labeled and at least like 4 last-visited channels, as well as the whole system of AI learning to average, which channel would soon be needed or generally impulsively needed by this user.
-    - Maybe AI analysis of user content need special warning and are optional, I have to study this.
-  - The left bar continues with:
-    - Textbox where "<username>" cannot be removed, and user can enter <channelname>, a custom channel name, after "/" after the username.
-      - This channel is administered by this user;
-        - this can be public or private for some users, or users with user-confirmed label such as "trusted" or "verified".
-    - One more textbox where "<channelname>" can be given; only static element is the channel code name such as up to 32 alphanumeric characters, "_" etc.
-    - Channel names will be AI moderated and AI moderator can act both in public and private channels, where things which need advanced moderation and selective by-passing must be worked with legal and persisting, outside platforms for specific domains, issues or considerations.
-      - Public bot, if it's compliant with it's standard- law- and quality-compliant structure, can report issues in main channel, to moderators or to it's standard channels. The moderation level will be rather high, but it definitely allows the normal coffee-chat, and indeed Laegna-SpiReason science itself and it's topics, to easily pass while what is questionable, might become moderated rather than evaluated and supported directly. Moderator bot is also allowed if this feature exist in capable, legally safe and non-experimental manner, to discuss things (such as suicides) with users or for example, provide any phone numbers or other things. To remind this, AI bot appears in the room; normally in private rooms it only uses enforced-mode moderation, but trust and verification can be selected at it's profile by channel owner, then it moderates and arranges more.
-    - Either the channel name is clicked, in which case only this channel appears and messages go there;
-      - Keeping ctrl and clicking visible channel name will set this as channel where user posts;
-        - while replies to posts go to where the posts are, and replies to users go to these users even from closed channels.
-    - Clicking checkbox at channel name only adds them to visibility;
-      - Bot assistant might suggest channel names.
-      - To enable some quality criteria, channel can be changed by poster.
-- User can open user profile which is a channel with their profile settings at the end (sticky panel), and their own posts before this.
-  - This will be done when I reach creation of proper profiles.
-
-After these parts, I consider the basic implementation done and it's supporting the Coffee-Conversations of our users, altough yelling and heavy argument with those you don't know, might be first to insult the bots, especially if done on philosophical, ideological, religious, national or thought mode (visual, auditory, abstract) matters or any similar, easily provokable classification which could be first disabled by bots - where *thought mode will be explicitly added by me and this could be hard to bypass by some users who do not like words "frequency" and "octaves" - which must be criticized constructively and not giving general labels, such as to theories of gauss, pythagoreas, and auditory realistic thought in general vs. visual or abstract thought; the same way auditory or sensory thinker cannot say abstract thought is necessary to be removed or that rationality has to be banned, which also goes to same categorization - bot will understand what is the neutral thought mode or psychological profile*; to make it little bit easier - in Laegna, it could be allowed to move Spiritual topics which cannot be reasoned, to SpiReason, even if they are somewhat qualified; altough direct and exact ethical calculation could be allowed, as well as open calculations free of scepsis, such as *coherent theorem which can be seen holding, in it's common solution, where god, karma or reincarnation, exists or not*; this is specifically necessary if routes of argument are different for different cases, where *model is the measurement system, but each model in Laegna falls back to what is measured, and philosophical consideration of certain open and unlabelled topics are best synchronized by this immediate application: Buddha said, your ethical life is sufficient to God should they exist, and your self should you exist*.
-
----
+***CoPilot continues, with my short chapter at the end:***
 
 ## MCP Interfaces, Robots, and the Future of Coffee Conversations
 
@@ -863,3 +821,49 @@ If the SpiReason homepage eventually becomes the place where visitors from repos
 not merely another communication platform,
 
 but a genuine digital place.
+
+---
+
+***This is my short chapter, an initial task and source instruction:***
+
+# MCP interfaces and robots
+
+Imagine the chat interface like this:
+- Two tabs: "Journal" and "Advertiser";
+  - Journal always contains real time chat and even sticky banners move back in time.
+    - It keeps sticky banners, such as AI moderation enforced warning, at the end, if it's single journal view.
+    - First, "Advertised" tab shows journal at left, and advertiser at right side.
+    - Second, "Journal and journey" shows only the journal, but shows sticky advertisements to user for some time inside their period of immediate focus and activity, i.e. entering and changing the input and next 5 seconds, where visibility time is counting after first 4 continuous seconds.
+  - Internal two tabs used by visible two tabs:
+    - Advertiser:
+      - Has necessary sticky banners at the end.
+      - Has messages upvoted by user and administration at the end.
+      - Each message has "X" which sets it as read; it goes to it's relative, same position, but in read block before unread block, mixed with unread messages at least 40 steps back because that far, one might not want to set them read.
+        - Possibly, set tasks such as references to read something, movies and videos, as "done" or "undone", open polls etc. in later versions, by enabling extensions. This is advanced feature not yet considered.
+  - Two tabs "Laegna" and "SpiReason":
+    - One or another could be selected
+    - User messages go to selected tab and messages from selected tab are visible.
+  - One tab "Laegna Cosmos":
+    - This selects "Laegna", "SpiReason" and "Cosmos", where in Cosmos one can discuss each of the rest; user messages are directed to Cosmos, but messages from each tab are visible; if directly replied, answer goes to sender tab.
+  - "LaegnaAI" is third, special tab, and it's aligned at end of the bar, while others are in close groups with short separator at the beginning:
+    - "Laegna AI" - this limits conversation to Laegna AI, because this is not necessarily Laegna or SpiReason, and engineering rule matters that it only conveys practical topics such as code, products and real-life matters, and not philosophy, theoretical science or deep life experiences; the latter are done outside the hobby, work or average general interest time of an engineer. "Laegna Latin" is the last tab, and here Laegna and SpiReason are discussed, and Laegna AI topics are yet visible, but unless replies, the messages go to Laegna Latin channel - Laegna and SpiReason are given *in limits of believability of classic science, where notation when it needs explanation as such, is also explained in it's terms.* - where letters like I, O, A, E can still be used, but should be locally labeled with their significance and meaning in given context, and what they mean in classic expressions. Laegna-specific expressions need explanation each time.
+- On left bar, the channels at tab selector repeat, along with checkboxes and all the rest, while:
+  - Favourite channels come next, and they contain combination of AI intelligence, at least some like 6 user-labeled and at least like 4 last-visited channels, as well as the whole system of AI learning to average, which channel would soon be needed or generally impulsively needed by this user.
+    - Maybe AI analysis of user content need special warning and are optional, I have to study this.
+  - The left bar continues with:
+    - Textbox where "<username>" cannot be removed, and user can enter <channelname>, a custom channel name, after "/" after the username.
+      - This channel is administered by this user;
+        - this can be public or private for some users, or users with user-confirmed label such as "trusted" or "verified".
+    - One more textbox where "<channelname>" can be given; only static element is the channel code name such as up to 32 alphanumeric characters, "_" etc.
+    - Channel names will be AI moderated and AI moderator can act both in public and private channels, where things which need advanced moderation and selective by-passing must be worked with legal and persisting, outside platforms for specific domains, issues or considerations.
+      - Public bot, if it's compliant with it's standard- law- and quality-compliant structure, can report issues in main channel, to moderators or to it's standard channels. The moderation level will be rather high, but it definitely allows the normal coffee-chat, and indeed Laegna-SpiReason science itself and it's topics, to easily pass while what is questionable, might become moderated rather than evaluated and supported directly. Moderator bot is also allowed if this feature exist in capable, legally safe and non-experimental manner, to discuss things (such as suicides) with users or for example, provide any phone numbers or other things. To remind this, AI bot appears in the room; normally in private rooms it only uses enforced-mode moderation, but trust and verification can be selected at it's profile by channel owner, then it moderates and arranges more.
+    - Either the channel name is clicked, in which case only this channel appears and messages go there;
+      - Keeping ctrl and clicking visible channel name will set this as channel where user posts;
+        - while replies to posts go to where the posts are, and replies to users go to these users even from closed channels.
+    - Clicking checkbox at channel name only adds them to visibility;
+      - Bot assistant might suggest channel names.
+      - To enable some quality criteria, channel can be changed by poster.
+- User can open user profile which is a channel with their profile settings at the end (sticky panel), and their own posts before this.
+  - This will be done when I reach creation of proper profiles.
+
+After these parts, I consider the basic implementation done and it's supporting the Coffee-Conversations of our users, altough yelling and heavy argument with those you don't know, might be first to insult the bots, especially if done on philosophical, ideological, religious, national or thought mode (visual, auditory, abstract) matters or any similar, easily provokable classification which could be first disabled by bots - where *thought mode will be explicitly added by me and this could be hard to bypass by some users who do not like words "frequency" and "octaves" - which must be criticized constructively and not giving general labels, such as to theories of gauss, pythagoreas, and auditory realistic thought in general vs. visual or abstract thought; the same way auditory or sensory thinker cannot say abstract thought is necessary to be removed or that rationality has to be banned, which also goes to same categorization - bot will understand what is the neutral thought mode or psychological profile*; to make it little bit easier - in Laegna, it could be allowed to move Spiritual topics which cannot be reasoned, to SpiReason, even if they are somewhat qualified; altough direct and exact ethical calculation could be allowed, as well as open calculations free of scepsis, such as *coherent theorem which can be seen holding, in it's common solution, where god, karma or reincarnation, exists or not*; this is specifically necessary if routes of argument are different for different cases, where *model is the measurement system, but each model in Laegna falls back to what is measured, and philosophical consideration of certain open and unlabelled topics are best synchronized by this immediate application: Buddha said, your ethical life is sufficient to God should they exist, and your self should you exist*.

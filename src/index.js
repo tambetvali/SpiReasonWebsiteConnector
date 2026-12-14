@@ -29,6 +29,18 @@ function json(data, status = 200) {
 function registry(env) {
   return env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
 }
+// Who may do what: the owner is the first e-mail in POWER_USERS (or the house owner); the rest of
+// that list are power users; administrators and later power users are kept by the room.
+async function roleOf(env, session) {
+  if (!session) return "visitor";
+  const email = String(session.email || session.id || "").toLowerCase();
+  const list = String(env.POWER_USERS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (email === "tambetvali@proton.me" || (list[0] && email === list[0])) return "owner";
+  if (list.includes(email)) return "power";
+  const out = await chatApi(env, "/role/of", { id: session.id }).catch(() => ({}));
+  return (out && out[session.id]) || "user";
+}
+
 function chat(env) {
   return env.CHAT.get(env.CHAT.idFromName("lobby"));
 }
@@ -311,7 +323,8 @@ const app = {
             const user = await reg(env, "/user", { id: session.id }).catch(() => null);
             const out = await chatApi(env, "/post", { room: body.room || "lobby", text, author: session.id,
               display: shownName(user, session.id), image: body.image || null, handles,
-              flags: (verdict && verdict.bit) || 0 });
+              flags: (verdict && verdict.bit) || 0,
+              ambition: Array.isArray(body.ambition) ? body.ambition.slice(0, 6) : [] });
             return json(out, out && out.error ? 400 : 200);
           }
           case "/api/chat/thumb": {
@@ -340,6 +353,30 @@ const app = {
             if (!session) return json({ handle: null });
             const out = await reg(env, "/handle", { id: session.id, wanted: body.wanted || session.email });
             return json({ ...out, handle: out && out.handle ? out.handle : null });
+          }
+          case "/api/chat/feed": {
+            const role = await roleOf(env, session);
+            return json(await chatApi(env, "/feed", { room: body.room || "lobby", window: body.window || 86400,
+              viewer: session ? session.id : null, viewerRole: role }));
+          }
+          case "/api/chat/axis": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const role = await roleOf(env, session);
+            const user = await reg(env, "/user", { id: session.id }).catch(() => null);
+            return json(await chatApi(env, "/axis", { target: body.target, axis: body.axis, on: body.on !== false,
+              voter: session.id, role: role === "visitor" ? "user" : role, voterBits: Number((user && user.bits) || 0) }));
+          }
+          case "/api/role/set": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const callerRole = await roleOf(env, session);
+            const res = await chatApiRaw(env, "/role/set", { target: body.target, role: body.role, callerRole, by: session.id });
+            return json(await res.json().catch(() => ({ error: "not set" })), res.status);
+          }
+          case "/api/metabot/vote": {
+            // The bot that stands for the censoring models: a key in the environment, never in the page.
+            if (!env.METABOT_KEY || request.headers.get("x-metabot-key") !== env.METABOT_KEY) return json({ error: "not allowed" }, 403);
+            return json(await chatApi(env, "/axis", { target: body.target, axis: body.axis, on: body.on !== false,
+              voter: "metabot", role: "metabot", voterBits: 0 }));
           }
           case "/api/chat/vote": {
             if (!me) return json({ error: "sign in first" }, 401);

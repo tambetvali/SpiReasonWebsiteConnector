@@ -19,3 +19,56 @@ Short text: larger letters, large avatar, large picture. Long text: small letter
 - Fold `chat-ui.js` into `chat.html`; remove `slug` use in `registry.js`.
 - Short-link service ("tinyurl with manual ending"): plan a `/s/<ending>` route backed by the Registry.
 - Moderation keys, domain for letters, provider logins: unchanged.
+
+
+---
+
+# Iteration 2 — six scores, two tabs, priority (task: `user/Task2Claude.md`)
+
+## Why work moves in small steps
+The first build (AbacusAI) used its 2000 credits: roughly the first half made the system, the second half could
+not find or fix even plain bugs. Reading the code explains it: calls between parts had two shapes, functions were
+called that nobody defined, and the "closed" list in `STATUS.md` was never checked against the running page.
+A project that size outgrows one model's working window. So each step here is small, ends with tests, and a
+browser run of the real page against a mocked API (`/tmp`-style harness: Playwright + route interception).
+Continue the same way: one change, one check, one note in this file.
+
+## What is in
+- **Bug "I do not see others' messages":** the page leaned on the WebSocket alone, and history was polled only
+  when the socket was down. Now `/api/chat/feed` is fetched every 4 s whatever the socket does; the socket only
+  makes it quicker. Own posts appear at once and are replaced by the stored copy.
+- **Order, not filter:** the feed carries every message twice, in calendar order and in priority order.
+  Only a *removed* message (malicious, below) leaves.
+- **Two tabs:** *Now* (left: calendar order, a few from each person; right: priority order) and *Whole conversation*
+  (calendar order, everything in the last 24 h).
+- **Avatars:** a letter badge in the colour of the name until a picture exists or loads; the picture replaces it.
+- **Six scores (`src/scores.js`, tested in `tests/scores.test.js`):** axes Verified, Trusted, Interesting (upper
+  trigram) and Boring, Suspected, Malicious (lower). A vote weighs by role in steps of four (user 1, power 4,
+  administrator / owner / metabot 16; a verified or trusted user 2). Level of an axis = log4(1 + weight sum).
+  Internal measure = positives minus negatives, clamped to [-2, 2]. Display: straight line ×5 up to ±1 (±5), then
+  `5 + 5·(4^(|m|-1) − 1)/3` up to ±10. Symmetric; ±5 and ±10 are reached only with 4× more weight each step.
+- **Three views, three colours:** common (blue), yours (orange, your own votes), enforced (red, six bits set only by
+  administrators, the owner or the metabot). Click the three numbers beside a message to see all six of each.
+- **Awards / Reports** buttons after each message, each for the *post* or the *person*. On your own message the
+  group is called **Ambition**; the composer has an *Ambition* box to set bits before posting. Ambition nudges
+  priority a little and never counts in the common score.
+- **Malicious removes:** set by an administrator, the owner or the metabot, or when the crowd's weight reaches level 2
+  (≥ 15), the message disappears for ordinary users. Administrators and the owner still see it, marked.
+- **Roles:** owner = `tambetvali@proton.me` or the first address in the optional variable `POWER_USERS`; the rest of
+  that list are power users; only the owner sets administrators; an administrator or power user can *Set as power
+  user* once others have given the person both Verified and Trusted (Interesting does not count). Roles are kept in the room.
+- **Metabot:** `POST /api/metabot/vote` with header `x-metabot-key` = optional variable `METABOT_KEY` sets any of the six
+  bits as the enforcer. Not used until the key exists.
+
+New optional environment variables (nothing changes while they are unset): `POWER_USERS`, `METABOT_KEY`.
+
+## Next steps (in order)
+1. Verify on the live Worker: two accounts, post, see each other, vote, remove.
+2. The metabot's priority announcements: at most two pinned for a limited time, ~50 px, the rest folded to a link;
+   the same bot detecting such messages posted by users.
+3. Administrator-AI review: show an enforced message to chosen users with context, lift a user ban but keep a post
+   ban, ask for a rephrase. Needs a design talk (examples from other systems) before code.
+4. Personal view that learns: balance a person's list of trusted people against the system's as they rate more.
+5. `votesByTarget()` reads the whole vote table; index it by target when the table grows beyond ~20 000 rows.
+6. Fold `chat-ui.js` into `chat.html`; delete the unreachable `/handle` and `slug` in `registry.js`.
+7. Still the highest risk: the session cookie is unsigned (see above).

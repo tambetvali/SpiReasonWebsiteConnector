@@ -6,6 +6,7 @@
 // its own classes, so this import must never be a hard requirement for the web layer.
 const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
+import { AXES, roleWeight, views, rank, scoreOf } from "./scores.js";
 
 const RINGS = [600, 3600, 21600, 86400];
 const WRITE_EVERY = 4000;
@@ -47,6 +48,12 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS vote (
       target TEXT, voter TEXT, value INTEGER, voter_bits INTEGER DEFAULT 0, created_at INTEGER,
       PRIMARY KEY (target, voter))`);
+    // The six axes: one row per voter per axis per target (a message id, or "user:<id>").
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS axisvote (
+      target TEXT, voter TEXT, axis TEXT, role TEXT, weight REAL, created_at INTEGER,
+      PRIMARY KEY (target, voter, axis))`);
+    // Roles given by the owner or by power users; the owner and the e-mail list live in the environment.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS role (user_id TEXT PRIMARY KEY, role TEXT, by TEXT, at INTEGER)`);
     this.rings = (env.PRESENCE_RINGS || "").split(",").map(Number).filter(Boolean);
     if (!this.rings.length) this.rings = RINGS;
     this.pending = this.pending || new Map();
@@ -213,7 +220,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     };
   }
 
-  post({ room, author, display, body, flags = 0, image = null, handles = [] }) {
+  post({ room, author, display, body, flags = 0, image = null, handles = [], ambition = [] }) {
     const text = String(body || "").slice(0, 4000);
     // A picture on its own is a message too: a clip with no caption is still something said.
     if (!text.trim() && !image) return { error: "empty message" };
@@ -224,11 +231,79 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       id, room, author, display || "Anonymous", text, Date.now(), flags & 63,
     );
     const kept = image ? this.saveThumb(id, image) : false;
+    // Ambition: the bits the author sets on their own words before they are posted.
+    for (const axis of (Array.isArray(ambition) ? ambition : []).slice(0, 6)) {
+      if (AXES.includes(axis) && author) this.setAxis(id, author, axis, true, "self", 0);
+    }
     for (const handle of handles || []) this.notify(handle, { id, room, author, display, text });
     // `at` and `text` are the two names everything else reads; `body` and `createdAt` are kept for the
     // older callers, so one message has one shape wherever it is shown.
     return { id, room, author, display: display || "Anonymous", body: text, text, thumb: kept,
              at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
+  }
+
+  setAxis(target, voter, axis, on, role, voterBits) {
+    if (!AXES.includes(axis) || !target || !voter) return { error: "unknown axis" };
+    if (on) {
+      this.sql.exec(`INSERT INTO axisvote (target, voter, axis, role, weight, created_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(target, voter, axis) DO UPDATE SET role = excluded.role, weight = excluded.weight, created_at = excluded.created_at`,
+        String(target), String(voter), axis, role, roleWeight(role, voterBits), Date.now());
+    } else {
+      this.sql.exec("DELETE FROM axisvote WHERE target = ? AND voter = ? AND axis = ?", String(target), String(voter), axis);
+    }
+    return { ok: true, target, axis, on: Boolean(on) };
+  }
+
+  votesByTarget() {
+    const by = new Map();
+    for (const r of this.sql.exec("SELECT target, voter, axis, role, weight FROM axisvote LIMIT 20000").toArray()) {
+      if (!by.has(r.target)) by.set(r.target, []);
+      by.get(r.target).push(r);
+    }
+    return by;
+  }
+
+  roleOf(id) {
+    const row = this.sql.exec("SELECT role FROM role WHERE user_id = ?", String(id || "")).toArray()[0];
+    return row ? row.role : null;
+  }
+
+  // The feed: ALL messages in the window twice over, once in calendar order and once in priority
+  // order. Priority orders; it never filters. Only a removed (malicious) message leaves, and only
+  // for those who may not see it: administrators and the owner still do, marked.
+  feed(room, { window = 86400, viewer = null, viewerRole = "visitor", limit = 200 } = {}) {
+    const now = Date.now();
+    const rows = this.sql.exec(
+      "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
+      room, now - window * 1000, Math.min(limit, 300)).toArray().reverse();
+    const votes = this.votesByTarget();
+    const thumbs = new Set(this.sql.exec("SELECT message_id FROM thumb").toArray().map((r) => r.message_id));
+    const mayWatch = viewerRole === "admin" || viewerRole === "owner";
+    const mine = (list) => (list || []).filter((v) => viewer && v.voter === viewer).map((v) => v.axis);
+    const authorViews = new Map();
+    const authorOf = (id) => {
+      if (!authorViews.has(id)) authorViews.set(id, views(votes.get(`user:${id}`), viewer));
+      return authorViews.get(id);
+    };
+    let hidden = 0;
+    const items = [];
+    for (const m of rows) {
+      const v = views(votes.get(m.id), viewer);
+      const a = m.author ? authorOf(m.author) : null;
+      const removed = v.removed || Boolean(a && a.enforced.malicious && a.removed);
+      if (removed && !mayWatch) { hidden += 1; continue; }
+      const authorScore = a ? a.common.score : 0;
+      items.push({
+        id: m.id, room: m.room, author: m.author, display: m.display, text: m.body, body: m.body,
+        at: m.created_at, flags: m.flag || 0, thumb: thumbs.has(m.id), removed,
+        scores: { common: v.common, personal: v.personal, enforced: v.enforced },
+        ambition: v.ambition, author_score: authorScore,
+        mine: mine(votes.get(m.id)), author_mine: m.author ? mine(votes.get(`user:${m.author}`)) : [],
+        rank: rank(v, authorScore, m.created_at, now),
+      });
+    }
+    const priority = [...items].sort((x, y) => y.rank - x.rank || y.at - x.at);
+    return { now, viewer, viewerRole, hidden, recent: items, priority };
   }
 
   saveThumb(messageId, image) {
@@ -447,6 +522,32 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
           "cache-control": "private, max-age=86400" } });
       }
       case "/mentions": return json(this.notifications(body.handle));
+      case "/feed": return json(this.feed(body.room || "lobby", body));
+      case "/axis": return json(this.setAxis(body.target, body.voter, body.axis, body.on !== false, body.role || "user", body.voterBits || 0));
+      case "/role/of": {
+        const out = {};
+        for (const id of (Array.isArray(body.ids) ? body.ids : [body.id]).slice(0, 100)) out[id] = this.roleOf(id);
+        return json(out);
+      }
+      case "/role/set": {
+        // body: { target, role: "admin" | "power" | "none", callerRole, by }
+        const target = String(body.target || "");
+        const role = ["admin", "power", "none"].includes(body.role) ? body.role : null;
+        if (!target || !role) return json({ error: "target and role are required" }, 400);
+        if (body.callerRole === "owner") { /* the owner may set any */ }
+        else if (["admin", "power"].includes(body.callerRole) && role === "power") {
+          // A power user is made by verified and trusted weight, not by interest.
+          const t = scoreOf(this.votesByTarget().get(`user:${target}`) || []);
+          if (t.levels.verified < 1 || t.levels.trusted < 1) {
+            return json({ error: "A power user needs both Verified and Trusted from others first." }, 403);
+          }
+        } else return json({ error: "You may not set that." }, 403);
+        if (role === "none") this.sql.exec("DELETE FROM role WHERE user_id = ?", target);
+        else this.sql.exec(`INSERT INTO role (user_id, role, by, at) VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, by = excluded.by, at = excluded.at`,
+          target, role, String(body.by || ""), Date.now());
+        return json({ ok: true, target, role });
+      }
       case "/since/mark": {
         // The button was clicked: from now on, "new" starts here.
         const who = String(body.viewer || "guest");
@@ -536,7 +637,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         // `body.text` is what the page sends; `body.body` is what the socket uses. One message.
         const saved = this.post({ room: body.room || "lobby", author: body.author, display: body.display,
           body: body.text || body.body, flags: body.flags || 0,
-          image: body.image || null, handles: Array.isArray(body.handles) ? body.handles : [] });
+          image: body.image || null, handles: Array.isArray(body.handles) ? body.handles : [],
+          ambition: Array.isArray(body.ambition) ? body.ambition : [] });
         if (!saved.error) await this.broadcast({ type: "message", message: saved });
         return json(saved, saved.error ? 400 : 200);
       }

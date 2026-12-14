@@ -22,6 +22,33 @@
   .msg .said.long .thumb { max-height: 56px; max-width: 72px; }
   .msg .said.short .thumb { max-height: 168px; max-width: 240px; }
   .msg .body a { color: var(--accent); }
+
+  .tabs { display: flex; gap: 6px; align-items: center; padding: 4px 6px; position: sticky; top: 0; background: var(--bg, #fff); z-index: 2; }
+  .tabs button { border-radius: 999px; padding: 3px 12px; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  .roleNote { margin-left: auto; font-size: 11px; opacity: .7; }
+  .pane[hidden] { display: none !important; }
+  .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
+  .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
+  .pane .col { min-width: 0; }
+  @media (min-width: 700px) { .pane .col { max-height: 62vh; overflow-y: auto; } }
+  @media (max-width: 699px) { .pane.two { grid-template-columns: 1fr; } }
+  .avwrap { position: relative; display: inline-block; flex: 0 0 auto; }
+  .avwrap img.av { position: absolute; left: 0; top: 0; }
+  .av.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; border-radius: 50%; flex: 0 0 auto; }
+  .av.letter.big { width: 44px; height: 44px; font-size: 20px; }
+  .av.letter.small { width: 22px; height: 22px; font-size: 11px; margin-top: 2px; }
+  .msg.removed { opacity: .55; border-left: 3px solid #dc2626; }
+  button.scores { display: inline-flex; gap: 3px; padding: 0 4px; font-size: 11px; border-radius: 6px; }
+  .sc.c { color: #2563eb; } .sc.p { color: #d97706; } .sc.e { color: #dc2626; }
+  button.act { font-size: 11px; padding: 0 6px; border-radius: 999px; }
+  .six, .panel { font-size: 11px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; margin: 3px 0; }
+  .six-row { display: flex; flex-wrap: wrap; gap: 6px; } .six-row b { min-width: 52px; }
+  .six-row.c { color: #2563eb; } .six-row.p { color: #d97706; } .six-row.e { color: #dc2626; }
+  .prow { display: flex; gap: 6px; align-items: center; } .prow span { min-width: 76px; }
+  button.tog { font-size: 11px; padding: 0 8px; border-radius: 999px; } button.tog.on { background: var(--accent); color: #fff; }
+  button.tog.wide { display: block; margin-top: 4px; }
+  details.ambition { font-size: 12px; margin-bottom: 4px; } details.ambition label { margin-right: 8px; white-space: nowrap; }
   .msg .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; }
   `;
   document.head.appendChild(style);
@@ -68,40 +95,125 @@
     return out.replace(/\n/g, "<br />");
   };
 
-  // ---- one message ------------------------------------------------------------------------------
+  // ---- one message, in three lists -----------------------------------------------------------------
+  const AX = [["verified", "V", "Verified"], ["trusted", "T", "Trusted"], ["interesting", "I", "Interesting"],
+              ["boring", "B", "Boring"], ["suspected", "S", "Suspected"], ["malicious", "M", "Malicious"]];
+  const AWARDS = ["verified", "trusted", "interesting"], REPORTS = ["boring", "suspected", "malicious"];
+  let feed = { recent: [], priority: [], hidden: 0, viewerRole: "visitor" };
+  const extra = new Map();            // a message the socket or our own post brought before the feed did
+  let tab = "now", feedBusy = false, feedAt = 0;
+  const fmt = (n) => (n > 0 ? "+" : "") + (Math.round(Number(n || 0) * 10) / 10);
+  const hue = (s) => { let h = 0; for (const ch of String(s || "?")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+
   function avatarHtml(m, big) {
-    if (!m.author || hasIcon.get(m.author) === false) return "";
-    return `<img class="av ${big ? "big" : "small"}" alt="" loading="lazy" data-author="${escapeHtml(m.author)}" ` +
-      `src="/api/icon?id=${encodeURIComponent(m.author)}" />`;
+    const size = big ? "big" : "small";
+    const letter = escapeHtml(String(m.display || m.author || "?").trim().charAt(0).toUpperCase() || "?");
+    // A letter in a colour of the name until the real picture has loaded, or when there is none.
+    const fallback = `<span class="av ${size} letter" style="background:hsl(${hue(m.author || m.display)} 55% 45%)">${letter}</span>`;
+    if (!m.author || hasIcon.get(m.author) === false) return fallback;
+    return `<span class="avwrap">${fallback}<img class="av ${size}" alt="" loading="lazy" data-author="${escapeHtml(m.author)}" ` +
+      `src="/api/icon?id=${encodeURIComponent(m.author)}" /></span>`;
+  }
+
+  async function sendAxis(target, axis, on) {
+    const res = await fetch("/api/chat/axis", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target, axis, on }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) flash(data.error || "That could not be set.");
+    refreshFeed(true);
+    return res.ok;
+  }
+
+  function sixHtml(m) {
+    const s = m.scores;
+    const row = (cls, title, f) => `<div class="six-row ${cls}"><b>${title}</b>` +
+      AX.map(([k, l, full]) => `<span title="${full}">${l} ${f(k)}</span>`).join("") + `</div>`;
+    return row("c", "common", (k) => (s.common.levels[k] || 0)) + row("p", "yours", (k) => (s.personal.levels[k] || 0)) +
+      row("e", "enforced", (k) => (s.enforced[k] ? "●" : "○"));
+  }
+
+  function panelFor(m, group, own) {
+    const box = document.createElement("div");
+    box.className = "panel";
+    const axes = group === "awards" ? AWARDS : REPORTS;
+    const title = own ? "Ambition" : (group === "awards" ? "Awards" : "Reports");
+    box.innerHTML = `<b>${title}</b>`;
+    for (const k of axes) {
+      const full = AX.find((a) => a[0] === k)[2];
+      const row = document.createElement("div");
+      row.className = "prow";
+      row.innerHTML = `<span>${full}</span>`;
+      const scopes = own ? [["post", m.id, m.mine]] : [["post", m.id, m.mine], ["person", `user:${m.author}`, m.author_mine]];
+      for (const [label, target, list] of scopes) {
+        if (!m.author && label === "person") continue;
+        const b = document.createElement("button");
+        b.type = "button";
+        const active = (list || []).includes(k);
+        b.className = "tog" + (active ? " on" : "");
+        b.textContent = label;
+        b.onclick = async () => { const on = !b.classList.contains("on"); if (await sendAxis(target, k, on)) b.classList.toggle("on", on); };
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+    const role = feed.viewerRole;
+    if (group === "awards" && !own && m.author && ["owner", "admin", "power"].includes(role)) {
+      const give = (r, text) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "tog wide"; b.textContent = text;
+        b.onclick = async () => {
+          const res = await fetch("/api/role/set", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ target: m.author, role: r }) });
+          const d = await res.json().catch(() => ({}));
+          flash(res.ok ? "Done." : (d.error || "Not allowed."));
+        };
+        box.appendChild(b);
+      };
+      give("power", "Set as power user");
+      if (role === "owner") { give("admin", "Set as administrator"); give("none", "Remove role"); }
+    }
+    return box;
   }
 
   window.messageNode = function (m) {
     const text = String(m.text || m.body || "");
     const short = text.length <= SHORT_CHARS && (text.match(/\n/g) || []).length < 2;
     const folds = text.length > READ_MORE_CHARS || (text.match(/\n/g) || []).length > 4;
+    const own = Boolean(identity.user && m.author && m.author === identity.user);
     const el = document.createElement("div");
-    el.className = "msg " + (short ? "is-short" : "is-long") + (m.violation ? " violation" : "");
+    el.className = "msg " + (short ? "is-short" : "is-long") + (m.removed ? " removed" : "");
     el.dataset.id = m.id;
     const who = m.display || m.author || "visitor";
     const thumbUrl = `/api/chat/thumb?id=${encodeURIComponent(m.id)}`;
     el.innerHTML =
       `<div class="row">${avatarHtml(m, short)}<div class="main">` +
       `<div class="head"><span class="who">${escapeHtml(who)}</span><span class="when">${when(m.at)}</span>` +
-      (m.violation ? ` <span class="flag">violation</span>` : "") +
-      (m.boring ? ` <span class="flag">boring</span>` : "") +
-      (m.suspicious ? ` <span class="flag">suspicious</span>` : "") +
-      ` <span class="votes"><button type="button" class="pos" title="Accept">Accept</button>` +
-      `<button type="button" class="report" title="Report">Report</button></span></div>` +
+      (m.removed ? ` <span class="flag">removed, you see it as an administrator</span>` : "") +
+      (m.scores ? ` <button type="button" class="scores" title="Scores: common, yours, enforced. Click for the six.">` +
+        `<span class="sc c">${fmt(m.scores.common.score)}</span><span class="sc p">${fmt(m.scores.personal.score)}</span>` +
+        `<span class="sc e">${Object.values(m.scores.enforced || {}).filter(Boolean).length ? "⛔" : "0"}</span></button>` : "") +
+      (identity.user ? ` <button type="button" class="act" data-g="awards">${own ? "Ambition" : "Awards"} ▾</button>` +
+        (own ? "" : ` <button type="button" class="act" data-g="reports">Reports ▾</button>`) : "") +
+      `</div><div class="slot"></div>` +
       `<div class="said ${short ? "short" : "long"}">` +
       (m.thumb ? `<a href="${thumbUrl}" target="_blank" rel="noopener"><img class="thumb" loading="lazy" alt="" src="${thumbUrl}" /></a>` : "") +
       `<div class="body${folds ? " folded" : ""}">${renderBody(text)}</div></div>` +
       (folds ? `<button type="button" class="more" aria-expanded="false">read more ▾</button>` : "") +
       `</div></div>`;
-    el.querySelector(".pos").onclick = () => vote(m.id, "interesting", 1);
-    el.querySelector(".report").onclick = () => vote(m.id, "interesting", -1);
+    const slot = el.querySelector(".slot");
+    const sc = el.querySelector(".scores");
+    if (sc) sc.onclick = () => {
+      if (slot.dataset.k === "six") { slot.innerHTML = ""; slot.dataset.k = ""; return; }
+      slot.innerHTML = `<div class="six">${sixHtml(m)}</div>`; slot.dataset.k = "six";
+    };
+    for (const b of el.querySelectorAll(".act")) b.onclick = () => {
+      const g = b.dataset.g;
+      if (slot.dataset.k === g) { slot.innerHTML = ""; slot.dataset.k = ""; return; }
+      slot.innerHTML = ""; slot.appendChild(panelFor(m, g, own)); slot.dataset.k = g;
+    };
     const av = el.querySelector("img.av");
     if (av) {
-      av.onload = () => hasIcon.set(m.author, true);
+      av.onload = () => { hasIcon.set(m.author, true); const l = av.parentNode.querySelector(".letter"); if (l) l.remove(); };
       av.onerror = () => { hasIcon.set(m.author, false); av.remove(); };
     }
     const more = el.querySelector(".more");
@@ -114,34 +226,41 @@
     return el;
   };
 
-  // ---- the log ----------------------------------------------------------------------------------
-  window.repaintLog = function (stick) {
+  // ---- the log: two tabs ---------------------------------------------------------------------------
+  function shell() {
     const log = $("#log");
-    if (!log) return;
-    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
-    const seen = new Set();
-    let list = allMessages.filter((m) => m && m.id && !seen.has(m.id) && seen.add(m.id));
-    const bySignificance = $("#sort") && $("#sort").value === "significance";
-    if (!bySignificance) list.sort((a, b) => (a.at || 0) - (b.at || 0));
-    if (!window.showAll) {
-      // A few from each person: their newest three, in the order everyone wrote them.
-      const count = new Map();
-      const keep = new Set();
-      for (let i = list.length - 1; i >= 0; i--) {
-        const key = list[i].author || `n:${list[i].display}`;
-        const n = (count.get(key) || 0) + 1;
-        count.set(key, n);
-        if (n <= 3) keep.add(list[i].id);
-      }
-      list = list.filter((m) => keep.has(m.id));
-    }
-    // Keep a message that is open, open: repainting must not fold what somebody is reading.
-    const open = new Set([...log.querySelectorAll(".msg .body.open")].map((b) => b.closest(".msg").dataset.id));
-    log.innerHTML = "";
-    if (!list.length) {
-      log.innerHTML = `<p class="hint">No messages in this window yet. Say something.</p>`;
-      return;
-    }
+    if (!log || log.querySelector(".tabs")) return;
+    log.innerHTML =
+      `<div class="tabs"><button type="button" data-tab="now">Now</button>` +
+      `<button type="button" data-tab="all">Whole conversation</button><span class="roleNote"></span></div>` +
+      `<div class="pane two" id="viewNow"><section><h4>In order of time</h4><div class="col" id="colTime"></div></section>` +
+      `<section><h4>By priority</h4><div class="col" id="colPrio"></div></section></div>` +
+      `<div class="pane" id="viewAll"><div class="col" id="colAll"></div></div>`;
+    for (const b of log.querySelectorAll(".tabs button")) b.onclick = () => { tab = b.dataset.tab; showTab(); repaintLog(true); };
+    showTab();
+  }
+  function showTab() {
+    const log = $("#log");
+    for (const b of log.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
+    $("#viewNow").hidden = tab !== "now";
+    $("#viewAll").hidden = tab !== "all";
+  }
+
+  function merged() {
+    const seen = new Set(feed.recent.map((m) => m.id));
+    const list = feed.recent.slice();
+    for (const m of [...extra.values(), ...allMessages]) if (m && m.id && !seen.has(m.id)) { seen.add(m.id); list.push({ ...m, text: m.text || m.body || "", at: m.at || m.createdAt || Date.now() }); }
+    return list.sort((a, b) => (a.at || 0) - (b.at || 0));
+  }
+
+  function fill(col, list, stick, emptyText) {
+    if (!col) return;
+    const near = col.scrollHeight - col.scrollTop - col.clientHeight < 90;
+    const top = col.scrollTop;
+    const open = new Set([...col.querySelectorAll(".msg .body.open")].map((b) => b.closest(".msg").dataset.id));
+    const slots = new Map([...col.querySelectorAll(".msg")].filter((n) => n.querySelector(".slot").dataset.k).map((n) => [n.dataset.id, n.querySelector(".slot").dataset.k]));
+    col.innerHTML = "";
+    if (!list.length) { col.innerHTML = `<p class="hint">${emptyText}</p>`; return; }
     for (const m of list) {
       const node = messageNode(m);
       if (open.has(String(m.id))) {
@@ -149,31 +268,62 @@
         if (body) body.classList.add("open");
         if (more) more.textContent = "show less ▴";
       }
-      log.appendChild(node);
+      const k = slots.get(String(m.id));                      // a panel somebody is using stays open
+      if (k) { const b = node.querySelector(k === "six" ? ".scores" : `.act[data-g="${k}"]`); if (b) b.click(); }
+      col.appendChild(node);
     }
-    if (stick || near) log.scrollTop = log.scrollHeight;
+    if (stick === "bottom") { if (near || stick === "force") col.scrollTop = col.scrollHeight; else col.scrollTop = top; }
+    else col.scrollTop = top;
+  }
+
+  window.repaintLog = function (stick) {
+    shell();
+    const all = merged();
+    const note = $("#log .roleNote");
+    if (note) note.textContent = feed.viewerRole && !["visitor", "user"].includes(feed.viewerRole) ? `you are: ${feed.viewerRole}` : "";
+    const force = stick === true;
+    if (tab === "all") { fill($("#colAll"), all, "bottom", "Nothing has been said yet."); if (force) { const c = $("#colAll"); c.scrollTop = c.scrollHeight; } return; }
+    const windowMs = Number($("#window") && $("#window").value || 3600) * 1000;
+    let left = all.filter((m) => Date.now() - (m.at || 0) <= windowMs);
+    if (!window.showAll) {
+      const count = new Map(), keep = new Set();
+      for (let i = left.length - 1; i >= 0; i--) {
+        const key = left[i].author || `n:${left[i].display}`;
+        const n = (count.get(key) || 0) + 1; count.set(key, n);
+        if (n <= 3) keep.add(left[i].id);
+      }
+      left = left.filter((m) => keep.has(m.id));
+    }
+    const have = new Set(feed.priority.map((m) => m.id));
+    const prio = feed.priority.concat(all.filter((m) => !have.has(m.id))).slice(0, 60);
+    fill($("#colTime"), left, "bottom", "No messages in this window yet. Say something.");
+    fill($("#colPrio"), prio, "top", "Nothing to prioritise yet.");
+    if (force) { const c = $("#colTime"); c.scrollTop = c.scrollHeight; }
   };
 
   window.addMessage = function (m) {
-    if (!m || !m.id || allMessages.some((x) => x.id === m.id)) return;
-    allMessages.push({ ...m, at: m.at || m.createdAt || Date.now(), text: m.text || m.body || "" });
+    if (!m || !m.id) return;
+    extra.set(m.id, { ...m, at: m.at || m.createdAt || Date.now(), text: m.text || m.body || "" });
     repaintLog(true);
+    refreshFeed(true);
   };
 
-  window.requestHistory = async function () {
+  async function refreshFeed(force) {
+    if (feedBusy || (!force && Date.now() - feedAt < 1500)) return;
+    feedBusy = true;
     try {
-      const res = await fetch("/api/chat/history", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ room: currentRoom(), window: Number($("#window").value || 3600),
-          sort: $("#sort").value || "time", filter: $("#filter").value || "none" }),
-      });
+      const res = await fetch("/api/chat/feed", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room: currentRoom(), window: 86400 }) });
       const data = await res.json();
-      // The room answers with a list; older callers wrapped it in an object.
-      const list = Array.isArray(data) ? data : (data.messages || data.history || []);
-      allMessages = list.slice();
-      repaintLog(true);
-    } catch { /* the socket or the next poll will bring them */ }
-  };
+      if (data && Array.isArray(data.recent)) {
+        feed = data;
+        for (const m of data.recent) extra.delete(m.id);
+        repaintLog(false);
+      }
+    } catch { /* the next poll will do */ } finally { feedBusy = false; feedAt = Date.now(); }
+  }
+  window.requestHistory = () => refreshFeed(true);
+  const ambitionBits = () => [...document.querySelectorAll("#ambition input:checked")].map((i) => i.value);
 
   window.sendMessage = async function (e) {
     if (e) e.preventDefault();
@@ -182,22 +332,24 @@
     if (!text && !pendingClip) return;
     if (!identity.user) { paintSignedIn(false); return; }
     const note = $("#meNote");
+    const ambition = ambitionBits();
     box.value = "";
     paintSend();
     growBox();
     try {
       const res = await fetch("/api/chat/post", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ room: currentRoom(), text, image: pendingClip, handles: handlesIn(text) }),
+        body: JSON.stringify({ room: currentRoom(), text, image: pendingClip, handles: handlesIn(text), ambition }),
       });
       const data = await res.json().catch(() => ({}));
       if (data && data.id) {
         pendingClip = null;
         $("#clipPeek").hidden = true; $("#clipPeek").src = ""; $("#clipClear").hidden = true; $("#clipInput").value = "";
-        addMessage({ ...data, display: data.display || identity.display });
+        for (const i of document.querySelectorAll("#ambition input")) i.checked = false;
+        addMessage({ ...data, display: data.display || identity.display, author: data.author || identity.user });
         return;
       }
-      box.value = text; paintSend(); growBox();                       // refused: the words are not lost
+      box.value = text; paintSend(); growBox();
       if (res.status === 401) { await identify(); }
       if (note) note.textContent = data.error || "The message could not be sent.";
       flash(data.error || "The message could not be sent.");
@@ -206,6 +358,17 @@
       flash("Your connection dropped before the answer came. Your words are still in the box.");
     }
   };
+
+  // Ambition: the bits you set on your own words before they are posted.
+  (function () {
+    const form = $("#say");
+    if (!form || $("#ambition")) return;
+    const d = document.createElement("details");
+    d.id = "ambition"; d.className = "ambition";
+    d.innerHTML = `<summary title="Set bits on your own message before it is posted">Ambition</summary>` +
+      AX.map(([k, , full]) => `<label><input type="checkbox" value="${k}" /> ${full}</label>`).join("");
+    form.prepend(d);
+  })();
 
   // ---- name and picture: up to 256 KB, saved in two calls ---------------------------------------
   const PICTURE_MAX = 256 * 1024;
@@ -293,9 +456,13 @@
   }
   frameCookies();
 
-  // ---- the first draw and a quiet poll -----------------------------------------------------------
-  // The socket brings messages; this brings them too when it cannot (a proxy, a sleeping tab).
-  requestHistory();
-  setInterval(() => { if (!ws || ws.readyState !== 1) requestHistory(); }, 8000);
-  window.addEventListener("focus", () => { requestPresence(); if (!ws || ws.readyState !== 1) requestHistory(); });
+  // ---- the first draw and the feed -----------------------------------------------------------------
+  // The feed is fetched every few seconds whether the socket works or not: others' messages cannot
+  // depend on a socket that a proxy or a sleeping tab has cut. The socket only makes it quicker.
+  const askedPresence = window.requestPresence;
+  window.requestPresence = function () { refreshFeed(false); return askedPresence && askedPresence.apply(this, arguments); };
+  repaintLog(true);
+  refreshFeed(true);
+  setInterval(() => refreshFeed(false), 4000);
+  window.addEventListener("focus", () => refreshFeed(true));
 })();

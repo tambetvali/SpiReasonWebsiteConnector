@@ -41,6 +41,21 @@ async function roleOf(env, session) {
   return (out && out[session.id]) || "user";
 }
 
+// What each author is called now: a name or username changed later changes every message of theirs.
+const nameCache = new Map();
+async function liveNames(env, ids) {
+  const now = Date.now(), out = {};
+  await Promise.all([...new Set(ids)].filter(Boolean).slice(0, 60).map(async (id) => {
+    const hit = nameCache.get(id);
+    if (hit && now - hit.t < 20000) { out[id] = hit.v; return; }
+    const u = await reg(env, "/user", { id }).catch(() => null);
+    const v = u && !u.error ? { display: shownName(u, id), handle: u.handle || "" } : null;
+    nameCache.set(id, { t: now, v });
+    out[id] = v;
+  }));
+  return out;
+}
+
 function chat(env) {
   return env.CHAT.get(env.CHAT.idFromName("lobby"));
 }
@@ -356,8 +371,25 @@ const app = {
           }
           case "/api/chat/feed": {
             const role = await roleOf(env, session);
-            return json(await chatApi(env, "/feed", { room: body.room || "lobby", window: body.window || 86400,
-              viewer: session ? session.id : null, viewerRole: role }));
+            const f = await chatApi(env, "/feed", { room: body.room || "lobby", window: body.window || 2592000,
+              viewer: session ? session.id : null, viewerRole: role });
+            if (f && Array.isArray(f.recent)) {
+              const names = await liveNames(env, f.recent.map((m) => m.author));
+              for (const m of [...f.recent, ...f.priority]) {
+                const n = m.author && names[m.author];
+                if (n) { m.display = n.display; m.handle = n.handle; }
+              }
+            }
+            return json(f);
+          }
+          case "/api/username": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const want = String(body.handle || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+            if (want.length < 2) return json({ error: "A username is 2 to 24 letters, digits or dashes." }, 400);
+            const out = await reg(env, "/upsert", { id: session.id, handle: want }).catch(() => null);
+            if (!out || out.error || out.handle !== want) return json({ error: "That username is taken." }, 409);
+            nameCache.delete(session.id);
+            return json({ ok: true, handle: want });
           }
           case "/api/chat/axis": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -445,7 +477,7 @@ const app = {
               // No display here: a name the person chose is never overwritten by the provider's.
               reg(env, "/upsert", { id: session.id, email: session.email || "", display: "",
                 provider: session.provider, providerId: session.id }).catch(() => null),
-              new Promise((r) => setTimeout(() => r(null), 1000)),
+              new Promise((r) => setTimeout(() => r(null), 2500)),
             ]);
             if (!profile || profile.error) {
               return json({ id: session.id, email: session.email || "", display: session.name || "",
@@ -554,6 +586,7 @@ const app = {
             const name = String(body.name || "").trim().slice(0, 32);
             if (!name) return json({ error: "a name is needed" }, 400);
             // The registry keeps the name; the room is told so the strip shows it at once.
+            nameCache.delete(session.id);
             const saved = await reg(env, "/upsert", { id: session.id, display: name });
             if (!saved || saved.error) return json({ error: "The name could not be saved." }, 502);
             await chatApi(env, "/name", { id: session.id, room: body.room || "lobby", name }).catch(() => null);

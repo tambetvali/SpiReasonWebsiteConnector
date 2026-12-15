@@ -72,3 +72,39 @@ New optional environment variables (nothing changes while they are unset): `POWE
 5. `votesByTarget()` reads the whole vote table; index it by target when the table grows beyond ~20 000 rows.
 6. Fold `chat-ui.js` into `chat.html`; delete the unreachable `/handle` and `slug` in `registry.js`.
 7. Still the highest risk: the session cookie is unsigned (see above).
+
+
+---
+
+# Iteration 3 — it must simply chat
+
+## Done
+- **No enforced filters at the first view.** The window / sort / filter selectors and the "a few from each" button are gone.
+  The feed asks for 30 days; the Realtime column shows every message in time order. Only a message that an administrator,
+  the owner or the metabot has set *malicious* (or that the crowd pushed to level 2) leaves, and those users still see it.
+- **Tabs:** *Selection* first (left: Realtime, in time; right: Significant, **the most significant at the bottom**), *Realtime*
+  second (the whole conversation, filling the space).
+- **"x" on highlighted messages** (unread, score ≥ 1): marks read, removes the highlight, and the message **stays in its
+  place** in the priority order. Read marks live in the browser (`laegos.read`).
+- **Sign out** button and a **status** menu (Active / Visible / Invisible). Invisible sets `presenceVisible` off on the server.
+  Active vs Visible differ only in the page for now (Visible = listed, no activity ping): to be settled.
+- **Name and picture stay.** Saved in the registry and, as a second copy, in the browser; if the server comes back without
+  the name, the page says it again once. The whoami ceiling went from 1 s to 2.5 s: a cold start inside 1 s used to make the
+  name look lost.
+- **Username** (unique, changeable, shown as @name): `/api/username`, 409 when taken. Names and usernames are resolved at
+  read time (20 s cache), so a change appears on every message of that person.
+- Logged in on all three faces: one cookie, `SameSite=None; Secure`, on the Worker's own origin, so Neocities `/` and
+  `/chat/` (both iframes of the Worker) and the Worker page share it, subject to the browser's third-party-cookie rules
+  (see "allow it for this frame").
+
+## Planned, not built (needs its own step each)
+1. **Rooms.** A room is `username/name`; a username is needed to create one; the owner removes it; anyone may create a room
+   not their own with a free topic and icon editable by all. Main chat gets tabs for the rooms opened; rooms are linkable
+   (`/chat?room=user/name`). Private chats: invite by username; when open they take the place of the Selection screen as tabs.
+   Storage: a `room` table (id, owner, topic, icon, private, members) in the room object; messages already carry `room`.
+2. **Room wiki by AI:** a `wiki` row per room (subtopic, links, notes) written by the AI through an authenticated endpoint
+   like the metabot's.
+3. **Metabot** closes private chats that contain threats and reports to administrators (an incident table).
+4. **E-mail addresses typed in the main room** are stored, and shown unmasked only to the writer's Interesting, Trusted or
+   Verified people; everyone else sees them masked. Needs a per-viewer pass in the feed.
+5. The earlier list: pinned metabot notices (max two, ~50 px), administrator-AI review, personal balancing, vote index.

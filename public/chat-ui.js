@@ -4,7 +4,7 @@
 // planned (docs/CLAUDE-REPORT.md).
 (function () {
   "use strict";
-  window.showAll = false;
+  window.showAll = true;               // no "a few from each": the Selection tab does the choosing
 
   const style = document.createElement("style");
   style.textContent = `
@@ -27,6 +27,12 @@
   .tabs button { border-radius: 999px; padding: 3px 12px; }
   .tabs button.on { background: var(--accent); color: #fff; }
   .roleNote { margin-left: auto; font-size: 11px; opacity: .7; }
+  .msg.hot { background: rgba(37, 99, 235, .09); border-left: 3px solid #2563eb; padding-left: 4px; }
+  button.readx { font-size: 11px; padding: 0 6px; border-radius: 999px; }
+  .handle { font-size: 11px; opacity: .6; margin-left: 4px; }
+  #window, #sort, #filter, #moreBtn { display: none !important; }
+  #viewAll .col { max-height: 72vh; overflow-y: auto; }
+  #statusSel, #signOutBtn { font-size: 12px; }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -104,6 +110,11 @@
   let tab = "now", feedBusy = false, feedAt = 0;
   const fmt = (n) => (n > 0 ? "+" : "") + (Math.round(Number(n || 0) * 10) / 10);
   const hue = (s) => { let h = 0; for (const ch of String(s || "?")) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+
+  // Read marks: kept in the browser. A read message is no longer highlighted but stays where it is.
+  const readSet = new Set((() => { try { return JSON.parse(localStorage.getItem("laegos.read") || "[]"); } catch { return []; } })());
+  const markRead = (id) => { readSet.add(id); try { localStorage.setItem("laegos.read", JSON.stringify([...readSet].slice(-500))); } catch { /* private mode */ } };
+  const isHot = (m) => !readSet.has(m.id) && m.scores && (m.scores.common.score + m.scores.personal.score) >= 1;
 
   function avatarHtml(m, big) {
     const size = big ? "big" : "small";
@@ -187,11 +198,12 @@
     const thumbUrl = `/api/chat/thumb?id=${encodeURIComponent(m.id)}`;
     el.innerHTML =
       `<div class="row">${avatarHtml(m, short)}<div class="main">` +
-      `<div class="head"><span class="who">${escapeHtml(who)}</span><span class="when">${when(m.at)}</span>` +
+      `<div class="head"><span class="who">${escapeHtml(who)}</span>${m.handle ? `<span class="handle">@${escapeHtml(m.handle)}</span>` : ""}<span class="when">${when(m.at)}</span>` +
       (m.removed ? ` <span class="flag">removed, you see it as an administrator</span>` : "") +
       (m.scores ? ` <button type="button" class="scores" title="Scores: common, yours, enforced. Click for the six.">` +
         `<span class="sc c">${fmt(m.scores.common.score)}</span><span class="sc p">${fmt(m.scores.personal.score)}</span>` +
         `<span class="sc e">${Object.values(m.scores.enforced || {}).filter(Boolean).length ? "⛔" : "0"}</span></button>` : "") +
+      (isHot(m) ? ` <button type="button" class="readx" title="Read: it stays in its place, no longer highlighted">x</button>` : "") +
       (identity.user ? ` <button type="button" class="act" data-g="awards">${own ? "Ambition" : "Awards"} ▾</button>` +
         (own ? "" : ` <button type="button" class="act" data-g="reports">Reports ▾</button>`) : "") +
       `</div><div class="slot"></div>` +
@@ -200,6 +212,9 @@
       `<div class="body${folds ? " folded" : ""}">${renderBody(text)}</div></div>` +
       (folds ? `<button type="button" class="more" aria-expanded="false">read more ▾</button>` : "") +
       `</div></div>`;
+    if (isHot(m)) el.classList.add("hot");
+    const rx = el.querySelector(".readx");
+    if (rx) rx.onclick = () => { markRead(m.id); el.classList.remove("hot"); rx.remove(); };
     const slot = el.querySelector(".slot");
     const sc = el.querySelector(".scores");
     if (sc) sc.onclick = () => {
@@ -231,10 +246,10 @@
     const log = $("#log");
     if (!log || log.querySelector(".tabs")) return;
     log.innerHTML =
-      `<div class="tabs"><button type="button" data-tab="now">Now</button>` +
-      `<button type="button" data-tab="all">Whole conversation</button><span class="roleNote"></span></div>` +
-      `<div class="pane two" id="viewNow"><section><h4>In order of time</h4><div class="col" id="colTime"></div></section>` +
-      `<section><h4>By priority</h4><div class="col" id="colPrio"></div></section></div>` +
+      `<div class="tabs"><button type="button" data-tab="now">Selection</button>` +
+      `<button type="button" data-tab="all">Realtime</button><span class="roleNote"></span></div>` +
+      `<div class="pane two" id="viewNow"><section><h4>Realtime</h4><div class="col" id="colTime"></div></section>` +
+      `<section><h4>Significant, the most at the bottom</h4><div class="col" id="colPrio"></div></section></div>` +
       `<div class="pane" id="viewAll"><div class="col" id="colAll"></div></div>`;
     for (const b of log.querySelectorAll(".tabs button")) b.onclick = () => { tab = b.dataset.tab; showTab(); repaintLog(true); };
     showTab();
@@ -283,22 +298,12 @@
     if (note) note.textContent = feed.viewerRole && !["visitor", "user"].includes(feed.viewerRole) ? `you are: ${feed.viewerRole}` : "";
     const force = stick === true;
     if (tab === "all") { fill($("#colAll"), all, "bottom", "Nothing has been said yet."); if (force) { const c = $("#colAll"); c.scrollTop = c.scrollHeight; } return; }
-    const windowMs = Number($("#window") && $("#window").value || 3600) * 1000;
-    let left = all.filter((m) => Date.now() - (m.at || 0) <= windowMs);
-    if (!window.showAll) {
-      const count = new Map(), keep = new Set();
-      for (let i = left.length - 1; i >= 0; i--) {
-        const key = left[i].author || `n:${left[i].display}`;
-        const n = (count.get(key) || 0) + 1; count.set(key, n);
-        if (n <= 3) keep.add(left[i].id);
-      }
-      left = left.filter((m) => keep.has(m.id));
-    }
+    const left = all.slice(-300);                          // everything, in time: no filter
     const have = new Set(feed.priority.map((m) => m.id));
     const prio = feed.priority.concat(all.filter((m) => !have.has(m.id))).slice(0, 60);
     fill($("#colTime"), left, "bottom", "No messages in this window yet. Say something.");
-    fill($("#colPrio"), prio, "top", "Nothing to prioritise yet.");
-    if (force) { const c = $("#colTime"); c.scrollTop = c.scrollHeight; }
+    fill($("#colPrio"), prio.slice().reverse(), "bottom", "Nothing to prioritise yet.");
+    if (force) for (const id of ["#colTime", "#colPrio"]) { const c = $(id); c.scrollTop = c.scrollHeight; }
   };
 
   window.addMessage = function (m) {
@@ -313,7 +318,7 @@
     feedBusy = true;
     try {
       const res = await fetch("/api/chat/feed", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ room: currentRoom(), window: 86400 }) });
+        body: JSON.stringify({ room: currentRoom(), window: 2592000 }) });
       const data = await res.json();
       if (data && Array.isArray(data.recent)) {
         feed = data;
@@ -393,7 +398,10 @@
     if (!identity.user) { note.textContent = "Sign in first."; return; }
     const name = $("#myNameInput").value.trim();
     const file = $("#myIcon").files[0];
-    if (!name && !file) { note.textContent = "Write a name, or choose a picture."; return; }
+    const handle = ($("#myHandle") && $("#myHandle").value.trim()) || "";
+    const mineNow = savedMe();
+    const handleChanged = handle && handle.toLowerCase() !== String(mineNow.handle || "").toLowerCase();
+    if (!name && !file && !handleChanged) { note.textContent = "Write a name or a username, or choose a picture."; return; }
     if (file && file.size > PICTURE_MAX) {
       note.textContent = `That picture is ${Math.round(file.size / 1024)} KB. 256 KB is the most.`; return;
     }
@@ -406,6 +414,13 @@
         if (!res.ok) { note.textContent = data.error || "The name could not be saved."; return; }
         identity.display = name;
         $("#whoami").textContent = name;
+        keepMe({ user: identity.user, display: name });
+      }
+      if (handleChanged) {
+        const res = await fetch("/api/username", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle }) });
+        const data = await say(res);
+        if (!res.ok) { note.textContent = data.error || "The username could not be saved."; return; }
+        keepMe({ handle: data.handle }); $("#myHandle").value = data.handle;
       }
       if (file) {
         const res = await fetch("/api/icon/save", { method: "POST", headers: { "content-type": "application/json" },
@@ -425,6 +440,61 @@
 
   // Choosing a picture saves it: no second press.
   $("#myIcon").addEventListener("change", () => { if ($("#myIcon").files[0]) $("#meRow").requestSubmit(); });
+
+  // ---- who I am: kept, so a name and a picture are permanent ----------------------------------------
+  const ME_KEY = "laegos.me";
+  const savedMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || "{}"); } catch { return {}; } };
+  const keepMe = (patch) => { try { localStorage.setItem(ME_KEY, JSON.stringify({ ...savedMe(), ...patch })); } catch { /* private mode */ } };
+  let meLoaded = null;
+  async function ensureMe() {
+    if (!identity.user || meLoaded === identity.user) return;
+    meLoaded = identity.user;
+    let me = {};
+    try { me = await (await fetch("/api/whoami", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json(); } catch { /* offline */ }
+    const mine = savedMe();
+    // The server lost the name (a slow start, a restore): say it again from here, once.
+    if (!me.display && mine.display && mine.user === identity.user) {
+      fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: mine.display, room: currentRoom() }) }).catch(() => {});
+      identity.display = mine.display; $("#whoami").textContent = mine.display;
+    } else if (me.display) keepMe({ user: identity.user, display: me.display });
+    if (me.handle) { keepMe({ handle: me.handle }); const h = $("#myHandle"); if (h && !h.value) h.value = me.handle; }
+  }
+
+  (function controls() {
+    const who = $("#whoami");
+    if (who && !$("#signOutBtn")) {
+      const sel = document.createElement("select");
+      sel.id = "statusSel"; sel.title = "Your status"; sel.hidden = true;
+      sel.innerHTML = `<option value="active">Active</option><option value="visible">Visible</option><option value="invisible">Invisible</option>`;
+      sel.value = localStorage.getItem("laegos.status") || "active";
+      sel.onchange = () => {
+        localStorage.setItem("laegos.status", sel.value);
+        identity.presenceVisible = sel.value !== "invisible";
+        fetch("/api/visibility", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ presenceVisible: sel.value !== "invisible" }) }).then(() => requestPresence()).catch(() => {});
+      };
+      const out = document.createElement("button");
+      out.type = "button"; out.id = "signOutBtn"; out.textContent = "Sign out"; out.hidden = true;
+      out.onclick = async () => {
+        try { await fetch("/api/whoami/clear", { method: "POST" }); } catch { /* it will be gone anyway */ }
+        meLoaded = null; location.reload();
+      };
+      who.after(sel, out);
+    }
+    const row = $("#meRow");
+    if (row && !$("#myHandle")) {
+      const h = document.createElement("input");
+      h.type = "text"; h.id = "myHandle"; h.maxLength = 24; h.placeholder = "username, unique (@name)"; h.autocomplete = "username";
+      $("#myNameInput").after(h);
+    }
+  })();
+  function paintControls() {
+    const on = Boolean(identity.user);
+    const sel = $("#statusSel"), out = $("#signOutBtn");
+    if (sel) sel.hidden = !on;
+    if (out) out.hidden = !on;
+    if (on) ensureMe();
+  }
 
   // ---- inside a frame (spireason.neocities.org) ---------------------------------------------------
   // A browser may keep the frame's cookie away from it. The page says so and offers the two ways out:
@@ -463,6 +533,7 @@
   window.requestPresence = function () { refreshFeed(false); return askedPresence && askedPresence.apply(this, arguments); };
   repaintLog(true);
   refreshFeed(true);
-  setInterval(() => refreshFeed(false), 4000);
+  setInterval(() => { paintControls(); refreshFeed(false); }, 4000);
+  paintControls();
   window.addEventListener("focus", () => refreshFeed(true));
 })();

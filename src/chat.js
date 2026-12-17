@@ -54,6 +54,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       PRIMARY KEY (target, voter, axis))`);
     // Roles given by the owner or by power users; the owner and the e-mail list live in the environment.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS role (user_id TEXT PRIMARY KEY, role TEXT, by TEXT, at INTEGER)`);
+    try { this.sql.exec("ALTER TABLE presence ADD COLUMN human INTEGER DEFAULT 0"); } catch { /* there */ }
+    this.humans = this.humans || new Set();
     this.rings = (env.PRESENCE_RINGS || "").split(",").map(Number).filter(Boolean);
     if (!this.rings.length) this.rings = RINGS;
     this.pending = this.pending || new Map();
@@ -172,7 +174,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
 
   presence(room, viewer, blocked = []) {
     const now = Date.now();
-    const rows = this.sql.exec("SELECT user_id, last_seen, anonymous FROM presence WHERE room = ?", room).toArray();
+    const rows = this.sql.exec("SELECT user_id, last_seen, anonymous, human FROM presence WHERE room = ?", room).toArray();
     const live = new Map(rows.map((r) => [r.user_id, r]));
     for (const r of this.pending.values()) {
       if (r.room === room) live.set(r.userId, { user_id: r.userId, last_seen: r.at, anonymous: r.anonymous });
@@ -185,7 +187,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       if (age > this.rings[this.rings.length - 1]) continue;
       const idx = this.rings.findIndex((ring) => age <= ring);
       if (idx >= 0) buckets[idx] += 1;
-      const human = r.anonymous ? this.humanScore(r.user_id, true) : 1;
+      // An anonymous visitor is "maybe a robot" until the page has seen a person; then they count.
+      const proven = this.humans.has(r.user_id) || Number(r.human || 0) === 1;
+      const human = r.anonymous ? (proven ? 0.9 : Math.min(0.5, this.humanScore(r.user_id, true))) : 1;
       // A signed-in visitor is a person, full stop: `bot` is the only thing that can be said against
       // them, and only by their name.
       const isBot = !r.anonymous && /bot|spireason|laegna/i.test(String(r.display || r.user_id || ""));
@@ -418,6 +422,15 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
 
     if (msg.type === "ping") {
       ws.send(JSON.stringify({ type: "pong", at: Date.now() }));
+      return;
+    }
+    if (msg.type === "human") {
+      // The page saw a real person (a touch, a key, a pointer) and the hidden field stayed empty.
+      if (!meta.user) {
+        this.humans.add(userId);
+        await this.flushPresence(); this.drain();
+        this.sql.exec("UPDATE presence SET human = 1 WHERE user_id = ?", userId);
+      }
       return;
     }
     if (msg.type === "presence") {

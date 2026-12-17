@@ -117,6 +117,25 @@ function gateRequest(path, body) {
     headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
 }
 
+// A handle is unique; the registry refuses a duplicate, so a taken one gets a number.
+async function claimHandle(env, id, wanted, force) {
+  const user = await reg(env, "/user", { id }).catch(() => null);
+  if (user && user.handle && !force) return user.handle;
+  const base = String(wanted || String(id).split("@")[0] || "user").toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "user";
+  for (let n = 1; n < 50; n++) {
+    const handle = n === 1 ? base : `${base}${n}`;
+    const out = await reg(env, "/upsert", { id, handle }).catch(() => null);
+    if (out && out.handle === handle) return handle;
+  }
+  return (user && user.handle) || base;
+}
+async function handleOf(env, session) {
+  if (!session) return "";
+  const user = await reg(env, "/user", { id: session.id }).catch(() => null);
+  return (user && user.handle) || String(session.id).split("@")[0].toLowerCase();
+}
+
 // The name people see: what they chose, else the part of the address before the @, never the address.
 function shownName(user, id) {
   const chosen = user && user.display && user.display !== "Anonymous" ? user.display : "";
@@ -205,8 +224,11 @@ const app = {
         const asset = await env.ASSETS.fetch(new URL("/chat.html", url));
         if (asset && asset.ok) {
           // The interface layer (message layout, pictures, frame cookies) rides on the page.
-          const html = (await asset.text())
-            .replace("</body>", '<script src="/chat-ui.js?v=3"></script></body>');
+          // chat.html carries its own script tags (Cloudflare serves it before this route runs);
+          // this only adds them for a host that serves the bare page.
+          let html = await asset.text();
+          if (!html.includes("chat-boot.js")) html = html.replace(/<head[^>]*>/i, (h) => h + '<script src="/chat-boot.js?v=1"></script>');
+          if (!html.includes("chat-ui.js")) html = html.replace("</body>", '<script src="/chat-ui.js?v=5"></script></body>');
           return new Response(html, { status: 200, headers: {
             "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
         }
@@ -290,7 +312,7 @@ const app = {
             if (who && shown) {
               // Asking who is here is itself proof of being here: a signed-in visitor shows up at once.
               const user = await reg(env, "/user", { id: who });
-              const name = (user && (user.display || user.handle)) || who;
+              const name = shownName(user, who);
               await chatApi(env, "/name", { id: who, name, room: body.room || "lobby" });
             }
             // The bits and the "may speak" flag go with the question, so the room can count by them.
@@ -358,16 +380,15 @@ const app = {
           }
           case "/api/mentions": {
             if (!session) return json({ unread: 0, items: [] });
-            return json(await chatApi(env, "/mentions", { handle: body.handle || session.email }));
+            return json(await chatApi(env, "/mentions", { handle: body.handle || await handleOf(env, session) }));
           }
           case "/api/mentions/seen": {
             if (!session) return json({ ok: false });
-            return json(await chatApi(env, "/mentions/seen", { handle: body.handle || session.email }));
+            return json(await chatApi(env, "/mentions/seen", { handle: body.handle || await handleOf(env, session) }));
           }
           case "/api/handle": {
             if (!session) return json({ handle: null });
-            const out = await reg(env, "/handle", { id: session.id, wanted: body.wanted || session.email });
-            return json({ ...out, handle: out && out.handle ? out.handle : null });
+            return json({ ok: true, handle: await claimHandle(env, session.id, body.wanted || session.id, false) });
           }
           case "/api/chat/feed": {
             const role = await roleOf(env, session);
@@ -471,6 +492,8 @@ const app = {
           // so the same e-mail through any provider is the same person with the same bits.
           case "/api/whoami": {
             if (!session) return json({ id: null, anonymous: true, providers: providerList(env) });
+            // The session as a token too: a frame that is refused the cookie can carry it as a header.
+            const token = ((request.headers.get("cookie") || "").match(/laegos_session=([^;]+)/) || [])[1] || "";
             // The page shows the composer from the cookie at once and asks this only for the name.
             // So the store gets one second and no more: a slow store must not leave the page waiting.
             const profile = await Promise.race([
@@ -481,12 +504,13 @@ const app = {
             ]);
             if (!profile || profile.error) {
               return json({ id: session.id, email: session.email || "", display: session.name || "",
-                name: session.name || "", providers: providerList(env), bits: 0,
+                name: session.name || "", providers: providerList(env), bits: 0, token,
                 warning: "the profile could not be read just now" });
             }
             // The registry holds the name; "Anonymous" is its empty word, and the page says "you".
             const chosen = profile.display && profile.display !== "Anonymous" ? profile.display : "";
-            return json({ ...profile, display: chosen || session.name || "", providers: providerList(env) });
+            const handle = profile.handle || await claimHandle(env, session.id, session.id, false).catch(() => "");
+            return json({ ...profile, handle, display: chosen || session.name || "", providers: providerList(env), token });
           }
           case "/api/profile": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -579,7 +603,7 @@ const app = {
           // A visitor's own name and small picture. Both are trivial: one field, one file.
           case "/api/handle/save": {
             if (!session) return json({ error: "sign in first" }, 401);
-            return json(await reg(env, "/handle", { id: session.id, wanted: body.handle || "", force: true }));
+            return json({ ok: true, handle: await claimHandle(env, session.id, body.handle || "", true) });
           }
           case "/api/name": {
             if (!session) return json({ error: "sign in first" }, 401);
@@ -744,6 +768,13 @@ const app = {
 // wrapper, so no route has to remember: a session cookie leaves as SameSite=None; Secure.
 export default {
   async fetch(request, env) {
+    // The same session, offered as a header instead of a cookie (see public/chat-boot.js).
+    const offered = request.headers.get("x-laegos-session");
+    if (offered && /^[A-Za-z0-9_\-=]{20,4000}$/.test(offered) && !/laegos_session=/.test(request.headers.get("cookie") || "")) {
+      const h = new Headers(request.headers);
+      h.set("cookie", `${h.get("cookie") ? h.get("cookie") + "; " : ""}laegos_session=${offered}`);
+      request = new Request(request, { headers: h });
+    }
     const res = await app.fetch(request, env);
     if (res.status === 101) return res;   // a socket upgrade has no headers to rewrite
     const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];

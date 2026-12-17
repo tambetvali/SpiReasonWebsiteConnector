@@ -108,3 +108,29 @@ New optional environment variables (nothing changes while they are unset): `POWE
 4. **E-mail addresses typed in the main room** are stored, and shown unmasked only to the writer's Interesting, Trusted or
    Verified people; everyone else sees them masked. Needs a per-viewer pass in the feed.
 5. The earlier list: pinned metabot notices (max two, ~50 px), administrator-AI review, personal balancing, vote index.
+
+
+---
+
+# Iteration 4 — why the chat was "gone" in a frame
+
+## Root cause found
+**Cloudflare serves `/chat` straight from the asset `chat.html` before the Worker runs**, so the route that was meant to
+add `chat-ui.js` never ran on the live site: none of the interface work of iterations 1–3 (feed, tabs, avatars, name,
+picture, sign-out) was ever loaded there. Found by running the real Worker under `wrangler dev` and requesting `/chat`.
+`chat.html` now carries its own script tags (`chat-boot.js` in the head, `chat-ui.js` at the end).
+
+## Also fixed
+- **Login shared and remembered:** the session also travels as a token (`x-laegos-session`), kept in the browser and
+  offered by the page holding the frame (see `NEOCITIES.md`, "Shared login"). Works where the cookie is refused.
+  `/api/whoami` returns the token; sign-out clears it everywhere.
+- **Name before picture:** a picture over 256 KB no longer stops the name (or username) from being saved.
+- **Messages for signed-out visitors:** the feed is public; checked as a visitor with no session.
+- **Presence:** the "show me to other users" box is gone. Anonymous visitors count as **maybe robots** until the page sees a
+  person without asking for a click (a real pointer/key/touch/scroll event, an empty hidden field, no `webdriver`), then it
+  tells the room (`{type:"human"}`) and they count as people. Signed-in users are shown by their status menu.
+- Parts of the first-round fixes had not survived the merge into `index.js` (handle claiming, mentions by handle, no
+  e-mail in presence names, `/api/handle`); restored.
+
+## Check on the live site
+Open `/chat` once with Ctrl+F5, then the Neocities pages with the new snippet. Sign in, refresh, post from a second browser.

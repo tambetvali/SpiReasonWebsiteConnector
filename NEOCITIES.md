@@ -237,3 +237,37 @@ inside the page lands below the bar:
 | `public/chat.html` | the chat page, with the `#chat` anchor and the sticky top area |
 | `src/index.js` | `/api/chat/since` and `/api/chat/since/mark` |
 | `src/chat.js` | the counts: since you looked, since you spoke, ten minutes, five minutes |
+
+
+---
+
+## Shared login (put this on BOTH Neocities pages: `/` and `/chat/`)
+
+Browsers may refuse the sign-in cookie inside a frame. This block lets the page that holds the frame keep the
+login for the frame, so signing in once keeps you signed in on both pages, and **Sign out** signs out on both.
+It replaces the old `<iframe>`.
+
+```html
+<div id="laegos-chat"></div>
+<script>
+/* LaeGOS chat in a frame, with one login shared by every page of this site */
+(function () {
+  var O = "https://spireasonwebsiteconnector.tambetvali.workers.dev", K = "laegos.token";
+  var t = ""; try { t = localStorage.getItem(K) || ""; } catch (e) {}
+  var f = document.createElement("iframe");
+  f.src = O + "/chat" + (t ? "#t=" + encodeURIComponent(t) : "");
+  f.title = "Chat"; f.allow = "fullscreen"; f.style.cssText = "width:100%;height:78vh;min-height:460px;border:0";
+  document.getElementById("laegos-chat").appendChild(f);
+  addEventListener("message", function (e) {
+    if (e.origin !== O || !e.data || !e.data.laegos) return;
+    try {
+      if (e.data.laegos === "token") localStorage.setItem(K, e.data.token);
+      if (e.data.laegos === "clear") localStorage.removeItem(K);
+    } catch (x) {}
+  });
+})();
+</script>
+```
+
+After the first sign-in the frame sends the token up (`postMessage`); the page stores it under `laegos.token` and hands
+it back in the frame address the next time. The token is the same session the cookie holds.

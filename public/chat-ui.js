@@ -33,6 +33,7 @@
   #window, #sort, #filter, #moreBtn { display: none !important; }
   #viewAll .col { max-height: 72vh; overflow-y: auto; }
   #statusSel, #signOutBtn { font-size: 12px; }
+  #consent { display: none !important; }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -402,9 +403,6 @@
     const mineNow = savedMe();
     const handleChanged = handle && handle.toLowerCase() !== String(mineNow.handle || "").toLowerCase();
     if (!name && !file && !handleChanged) { note.textContent = "Write a name or a username, or choose a picture."; return; }
-    if (file && file.size > PICTURE_MAX) {
-      note.textContent = `That picture is ${Math.round(file.size / 1024)} KB. 256 KB is the most.`; return;
-    }
     note.textContent = "Saving…";
     try {
       if (name) {
@@ -422,11 +420,17 @@
         if (!res.ok) { note.textContent = data.error || "The username could not be saved."; return; }
         keepMe({ handle: data.handle }); $("#myHandle").value = data.handle;
       }
+      if (file && file.size > PICTURE_MAX) {
+        // The name is saved already: a picture that is too large does not take it back.
+        $("#myIcon").value = ""; paintMe(); requestPresence(); requestHistory();
+        note.textContent = `Name saved. The picture is ${Math.round(file.size / 1024)} KB: 256 KB is the most.`;
+        return;
+      }
       if (file) {
         const res = await fetch("/api/icon/save", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ bytes: await readBase64(file), mime: file.type }) });
         const data = await say(res);
-        if (!res.ok) { note.textContent = data.error || "The picture could not be saved."; return; }
+        if (!res.ok) { paintMe(); note.textContent = "Saved, but not the picture: " + (data.error || "it could not be saved."); return; }
         identity.iconAt = Date.now();
         hasIcon.delete(identity.user);
         $("#myIcon").value = "";
@@ -525,6 +529,38 @@
     } catch { /* the link above remains */ }
   }
   frameCookies();
+
+  // ---- who is a person: a test the page runs by itself, no click asked ----------------------------
+  // A real visitor moves, types, touches or scrolls; a hidden field stays empty; the browser does not
+  // say it is automated. Only then is an anonymous visitor shown. Until then they count as "maybe a robot".
+  (function humanTest() {
+    const t0 = Date.now();
+    const trap = document.createElement("input");           // a field no person can see: a script fills it
+    trap.type = "text"; trap.name = "website"; trap.tabIndex = -1; trap.autocomplete = "off"; trap.setAttribute("aria-hidden", "true");
+    trap.style.cssText = "position:absolute;left:-9999px;width:1px;height:1px;opacity:0";
+    document.body.appendChild(trap);
+    let events = 0, sent = false;
+    const seen = (e) => { if (e.isTrusted && Date.now() - t0 > 1200) events += 1; };
+    for (const name of ["pointermove", "pointerdown", "keydown", "touchstart", "wheel", "scroll"]) {
+      window.addEventListener(name, seen, { passive: true, capture: true });
+    }
+    setInterval(() => {
+      if (sent || identity.user) return;
+      const person = events >= 2 && !trap.value && !navigator.webdriver;
+      if (person && typeof ws !== "undefined" && ws && ws.readyState === 1) {
+        try { ws.send(JSON.stringify({ type: "human" })); sent = true; } catch { /* next time */ }
+      }
+    }, 2000);
+  })();
+  // The count of guesses is named for what it is.
+  const askedRender = window.renderPresence;
+  window.renderPresence = function () {
+    const out = askedRender && askedRender.apply(this, arguments);
+    for (const s of document.querySelectorAll('#counts [title="guesses"]')) {
+      s.title = "maybe robots"; s.textContent = "\u{1F916} " + (s.textContent.match(/\d+/) || ["0"])[0];
+    }
+    return out;
+  };
 
   // ---- the first draw and the feed -----------------------------------------------------------------
   // The feed is fetched every few seconds whether the socket works or not: others' messages cannot

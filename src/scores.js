@@ -71,12 +71,20 @@ export function views(votes, viewer) {
   return { common, personal, enforced: enforcedBits, ambition, removed };
 }
 
+// A message its author calls boring on purpose (a background check, a confirmed link, the result of a diff)
+// is information, not a contribution: it is neither reported nor lifted. It takes the lowest tier, and
+// inside the tier it keeps its place in time, so those who scroll up find it in order.
+export const isInfo = (view) => Boolean(view.ambition.boring) && !view.ambition.interesting;
+
 // Order, not filter: everything stays, the better-scored comes first, newer first among equals.
-export function rank(view, authorScore, at, now) {
+// `picks` are the readers' one-message-of-the-day choices: a separate, favoured kind of interest.
+export function rank(view, authorScore, at, now, picks = 0) {
+  if (isInfo(view)) return -1e6 + at / 1e9;
   const age = Math.max(0, (now - at) / 60000);
   const recency = 0.5 / (1 + age / 30);
   const amb = view.ambition;
   const ambition = 0.25 * ((amb.interesting ? 1 : 0) + (amb.trusted ? 1 : 0) + (amb.verified ? 1 : 0)
     - (amb.boring ? 1 : 0) - (amb.suspected ? 1 : 0) - (amb.malicious ? 1 : 0));
-  return view.common.score + view.personal.score + 0.3 * (authorScore || 0) + ambition + recency;
+  return view.common.score + view.personal.score + 0.3 * (authorScore || 0) + ambition + recency
+    + Math.min(3, 0.75 * picks);
 }

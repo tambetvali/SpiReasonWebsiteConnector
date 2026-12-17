@@ -6,7 +6,7 @@
 // its own classes, so this import must never be a hard requirement for the web layer.
 const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
-import { AXES, roleWeight, views, rank, scoreOf } from "./scores.js";
+import { AXES, roleWeight, views, rank, scoreOf, isInfo } from "./scores.js";
 
 const RINGS = [600, 3600, 21600, 86400];
 const WRITE_EVERY = 4000;
@@ -52,6 +52,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS axisvote (
       target TEXT, voter TEXT, axis TEXT, role TEXT, weight REAL, created_at INTEGER,
       PRIMARY KEY (target, voter, axis))`);
+    // One pick of the day per reader: the one message they call interesting today. Picking another moves it.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS daypick (voter TEXT, day TEXT, target TEXT, at INTEGER, PRIMARY KEY (voter, day))`);
     // Roles given by the owner or by power users; the owner and the e-mail list live in the environment.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS role (user_id TEXT PRIMARY KEY, role TEXT, by TEXT, at INTEGER)`);
     try { this.sql.exec("ALTER TABLE presence ADD COLUMN human INTEGER DEFAULT 0"); } catch { /* there */ }
@@ -267,6 +269,18 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     return by;
   }
 
+  setPick(voter, target, on) {
+    const day = new Date().toISOString().slice(0, 10);
+    if (!voter || !target) return { error: "voter and target are required" };
+    if (!on) { this.sql.exec("DELETE FROM daypick WHERE voter = ? AND day = ? AND target = ?", voter, day, target); return { ok: true, picked: false }; }
+    const m = this.sql.exec("SELECT author FROM messages WHERE id = ?", target).toArray()[0];
+    if (!m) return { error: "no such message" };
+    if (m.author && m.author === voter) return { error: "A pick is for somebody else's message." };
+    this.sql.exec(`INSERT INTO daypick (voter, day, target, at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(voter, day) DO UPDATE SET target = excluded.target, at = excluded.at`, voter, day, target, Date.now());
+    return { ok: true, picked: true, day };
+  }
+
   roleOf(id) {
     const row = this.sql.exec("SELECT role FROM role WHERE user_id = ?", String(id || "")).toArray()[0];
     return row ? row.role : null;
@@ -289,6 +303,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       if (!authorViews.has(id)) authorViews.set(id, views(votes.get(`user:${id}`), viewer));
       return authorViews.get(id);
     };
+    const pickCount = new Map(this.sql.exec("SELECT target, COUNT(*) AS n FROM daypick GROUP BY target").toArray().map((r) => [r.target, Number(r.n)]));
+    const today = new Date().toISOString().slice(0, 10);
+    const myPick = viewer ? (this.sql.exec("SELECT target FROM daypick WHERE voter = ? AND day = ?", viewer, today).toArray()[0] || {}).target : null;
     let hidden = 0;
     const items = [];
     for (const m of rows) {
@@ -301,9 +318,10 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         id: m.id, room: m.room, author: m.author, display: m.display, text: m.body, body: m.body,
         at: m.created_at, flags: m.flag || 0, thumb: thumbs.has(m.id), removed,
         scores: { common: v.common, personal: v.personal, enforced: v.enforced },
-        ambition: v.ambition, author_score: authorScore,
+        ambition: v.ambition, author_score: authorScore, info: isInfo(v),
+        picks: pickCount.get(m.id) || 0, my_pick: myPick === m.id,
         mine: mine(votes.get(m.id)), author_mine: m.author ? mine(votes.get(`user:${m.author}`)) : [],
-        rank: rank(v, authorScore, m.created_at, now),
+        rank: rank(v, authorScore, m.created_at, now, pickCount.get(m.id) || 0),
       });
     }
     const priority = [...items].sort((x, y) => y.rank - x.rank || y.at - x.at);
@@ -536,6 +554,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       }
       case "/mentions": return json(this.notifications(body.handle));
       case "/feed": return json(this.feed(body.room || "lobby", body));
+      case "/pick": return json(this.setPick(body.voter, body.target, body.on !== false));
       case "/axis": return json(this.setAxis(body.target, body.voter, body.axis, body.on !== false, body.role || "user", body.voterBits || 0));
       case "/role/of": {
         const out = {};

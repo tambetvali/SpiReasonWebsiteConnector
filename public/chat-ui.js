@@ -34,6 +34,9 @@
   #viewAll .col { max-height: 72vh; overflow-y: auto; }
   #statusSel, #signOutBtn { font-size: 12px; }
   #consent { display: none !important; }
+  button.pickb { font-size: 11px; padding: 0 6px; border-radius: 999px; } button.pickb.on { background: #d97706; color: #fff; }
+  .msg.info { opacity: .78; } .msg.info .said .body { font-size: 11px; max-height: 3.2em; overflow: hidden; }
+  .msg.info .said .body.open { max-height: none; }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -115,7 +118,7 @@
   // Read marks: kept in the browser. A read message is no longer highlighted but stays where it is.
   const readSet = new Set((() => { try { return JSON.parse(localStorage.getItem("laegos.read") || "[]"); } catch { return []; } })());
   const markRead = (id) => { readSet.add(id); try { localStorage.setItem("laegos.read", JSON.stringify([...readSet].slice(-500))); } catch { /* private mode */ } };
-  const isHot = (m) => !readSet.has(m.id) && m.scores && (m.scores.common.score + m.scores.personal.score) >= 1;
+  const isHot = (m) => !m.info && !readSet.has(m.id) && m.scores && ((m.scores.common.score + m.scores.personal.score) >= 1 || (m.picks || 0) >= 1);
 
   function avatarHtml(m, big) {
     const size = big ? "big" : "small";
@@ -147,7 +150,8 @@
   function panelFor(m, group, own) {
     const box = document.createElement("div");
     box.className = "panel";
-    const axes = group === "awards" ? AWARDS : REPORTS;
+    // On your own message both groups are yours: Ambition may be positive or negative.
+    const axes = own ? [...AWARDS, ...REPORTS] : (group === "awards" ? AWARDS : REPORTS);
     const title = own ? "Ambition" : (group === "awards" ? "Awards" : "Reports");
     box.innerHTML = `<b>${title}</b>`;
     for (const k of axes) {
@@ -190,7 +194,7 @@
   window.messageNode = function (m) {
     const text = String(m.text || m.body || "");
     const short = text.length <= SHORT_CHARS && (text.match(/\n/g) || []).length < 2;
-    const folds = text.length > READ_MORE_CHARS || (text.match(/\n/g) || []).length > 4;
+    const folds = text.length > READ_MORE_CHARS || (text.match(/\n/g) || []).length > 4 || Boolean(m.info && text.length > 120);
     const own = Boolean(identity.user && m.author && m.author === identity.user);
     const el = document.createElement("div");
     el.className = "msg " + (short ? "is-short" : "is-long") + (m.removed ? " removed" : "");
@@ -205,6 +209,8 @@
         `<span class="sc c">${fmt(m.scores.common.score)}</span><span class="sc p">${fmt(m.scores.personal.score)}</span>` +
         `<span class="sc e">${Object.values(m.scores.enforced || {}).filter(Boolean).length ? "⛔" : "0"}</span></button>` : "") +
       (isHot(m) ? ` <button type="button" class="readx" title="Read: it stays in its place, no longer highlighted">x</button>` : "") +
+      (m.picks || (identity.user && !own) ? ` <button type="button" class="pickb${m.my_pick ? " on" : ""}" title="Your one pick of the day: the message you find interesting today. The highlighter favours it.">★${m.picks ? " " + m.picks : ""}</button>` : "") +
+      (m.info ? ` <span class="flag">info</span>` : "") +
       (identity.user ? ` <button type="button" class="act" data-g="awards">${own ? "Ambition" : "Awards"} ▾</button>` +
         (own ? "" : ` <button type="button" class="act" data-g="reports">Reports ▾</button>`) : "") +
       `</div><div class="slot"></div>` +
@@ -214,6 +220,15 @@
       (folds ? `<button type="button" class="more" aria-expanded="false">read more ▾</button>` : "") +
       `</div></div>`;
     if (isHot(m)) el.classList.add("hot");
+    if (m.info) el.classList.add("info");
+    const pb = el.querySelector(".pickb");
+    if (pb) pb.onclick = async () => {
+      if (!identity.user || own) return;
+      const res = await fetch("/api/chat/pick", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ target: m.id, on: !m.my_pick }) });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); flash(d.error || "That could not be set."); }
+      refreshFeed(true);
+    };
     const rx = el.querySelector(".readx");
     if (rx) rx.onclick = () => { markRead(m.id); el.classList.remove("hot"); rx.remove(); };
     const slot = el.querySelector(".slot");

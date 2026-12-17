@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { level, display, internal, scoreOf, views, rank, roleWeight, tally } from "../src/scores.js";
+import { level, display, internal, scoreOf, views, rank, roleWeight, tally, isInfo } from "../src/scores.js";
 
 test("each level needs four times the weight", () => {
   assert.equal(level(0), 0);
@@ -42,4 +42,19 @@ test("priority orders, newer first among equals, a better score first", () => {
   assert.ok(rank(a, 0, now, now) > rank(a, 0, now - 3600000, now));
   assert.equal(scoreOf([]).score, 0);
   assert.equal(internal(tally([])), 0);
+});
+
+test("a message its author calls boring is information: lowest tier, in time order inside it", () => {
+  const info = views([{ axis: "boring", weight: 0, role: "self", voter: "bot" }]);
+  const plain = views([]);
+  assert.equal(isInfo(info), true);
+  const now = 2e12;
+  assert.ok(rank(info, 0, now, now) < rank(plain, 0, now - 86400000, now) - 1000);
+  assert.ok(rank(info, 0, now, now) > rank(info, 0, now - 3600000, now));   // newer first among them
+  const both = views([{ axis: "boring", weight: 0, role: "self", voter: "a" }, { axis: "interesting", weight: 0, role: "self", voter: "a" }]);
+  assert.equal(isInfo(both), false);
+});
+test("a reader's pick of the day lifts a message", () => {
+  const v = views([]);
+  assert.ok(rank(v, 0, 1e12, 1e12, 2) > rank(v, 0, 1e12, 1e12, 0) + 1);
 });

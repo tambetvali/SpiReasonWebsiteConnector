@@ -412,6 +412,11 @@ const app = {
             nameCache.delete(session.id);
             return json({ ok: true, handle: want });
           }
+          case "/api/chat/pick": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const out = await chatApi(env, "/pick", { voter: session.id, target: body.target, on: body.on !== false });
+            return json(out, out && out.error ? 400 : 200);
+          }
           case "/api/chat/axis": {
             if (!session) return json({ error: "sign in first" }, 401);
             const role = await roleOf(env, session);

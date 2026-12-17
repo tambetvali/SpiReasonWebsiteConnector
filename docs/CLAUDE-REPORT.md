@@ -134,3 +134,23 @@ picture, sign-out) was ever loaded there. Found by running the real Worker under
 
 ## Check on the live site
 Open `/chat` once with Ctrl+F5, then the Neocities pages with the new snippet. Sign in, refresh, post from a second browser.
+
+
+---
+
+# Iteration 5 — negative ambition, the pick of the day, information messages
+
+- **Negative ambition.** On your own message the *Ambition* panel now offers all six bits, so Boring, Suspected and
+  Malicious can be set by the author (the composer box already did). Ambition never counts in the common score; it only
+  nudges priority (a quarter point per positive, minus a quarter per negative).
+- **Pick of the day** (`★`). Each signed-in reader has one pick per day, on somebody else's message; picking another
+  moves it, pressing again clears it. A pick is its own kind of interest: it lifts the message in priority
+  (0.75 per pick, at most 3) and makes it highlighted until read. Table `daypick`, route `POST /api/chat/pick`.
+- **Information messages.** A message whose author calls it Boring *and not Interesting* is information, not a
+  contribution (a background check, a confirmed link, the result of a short diff showing that a repo was updated).
+  It is not reported and not lifted: it takes the lowest tier, and inside the tier it keeps its place in time, so it sits at
+  the top of the Significant column (the end people reach by scrolling up), in time order, and in time order in Realtime.
+  It is drawn small, folded, marked `info`, never highlighted. A person's bot posts with the person's session and
+  `ambition: ["boring"]`. `rank()` and `isInfo()` are in `src/scores.js` and tested.
+- **"Advertisement mode"** is read here as the priority view; if something else is meant (a separate display mode for
+  announcements), say so and it gets its own step.

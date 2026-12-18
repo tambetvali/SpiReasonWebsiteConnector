@@ -1,4 +1,7 @@
 # The Chat as a Living Information Space
+
+***ChatGPT overview based on my ideas at the end and it's developments and ideas.***
+
 ## Philosophy, architecture and principles of development
 
 The purpose of this chat is not merely to provide a place where messages appear in chronological order. It is to create a living information space in which conversation, personal communication, discovery, reputation, memory and different forms of intellectual activity coexist.

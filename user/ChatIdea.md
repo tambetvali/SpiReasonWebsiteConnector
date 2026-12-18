@@ -1,3 +1,269 @@
+# The Chat as a Living Information Space
+## Philosophy, architecture and principles of development
+
+The purpose of this chat is not merely to provide a place where messages appear in chronological order. It is to create a living information space in which conversation, personal communication, discovery, reputation, memory and different forms of intellectual activity coexist.
+
+A conventional chat treats messages as a stream. This design treats them as information with several simultaneous dimensions: time, relevance, authorship, audience, visibility, trust and context. Different users should be able to encounter the same underlying conversation through different arrangements without losing the possibility of understanding where information came from.
+
+The central principle is that **a common information space does not require a common experience of that space**.
+
+### 1. Two ways of reading: BC and AD
+
+The distinction between BC and AD is more than a naming convention. It expresses two fundamentally different ways of organizing information.
+
+BC (Before Chronological order, conceptually) represents the historical stream: what happened, when it happened, and what followed. Its purpose is to preserve sequence, continuity and the possibility of reconstructing a conversation.
+
+AD (Anno Domini, and also advertisement) represents selection, presentation and discovery. Its purpose is to bring forward information that deserves attention, whether because it is interesting, useful, relevant, important or simply worth encountering.
+
+This raises an interesting question: what is advertisement outside the ordinary business context? It can be understood as the deliberate presentation of something to someone who might appreciate it. An advertisement need not sell anything. It can introduce an idea, a discussion, a person, a useful explanation or an opportunity.
+
+The AD view should therefore be understood as a personalized editorial layer rather than a conventional advertising system.
+
+Its selection should balance several objectives:
+
+- Give priority to information that is particularly relevant to the reader.
+- Ensure that important messages are not permanently overlooked.
+- Give less frequently seen information an opportunity to reach people.
+- Avoid excessive repetition while allowing important material to return.
+- Preserve a navigable history of previous selections.
+
+The system should maintain numbered cycles or editions. Each edition records what was presented, allowing the user to revisit previous selections or continue into further material. This makes discovery reversible rather than an endless stream that forgets its own history.
+
+The combined CE / AD interface places chronological conversation and selected information beside one another. BCE provides the simpler chronological reading mode. The names deliberately carry historical and linguistic associations: the interface is functional, but its identity is also part of the design.
+
+### 2. A person has a channel, not merely an account
+
+Every user should have a personal channel, identified by their username. This channel acts as an unusual combination of public identity, personal inbox and correspondence archive.
+
+Its meaning depends on who is looking at it. The owner sees messages addressed to them; another visitor sees their own correspondence with that owner. This creates a natural meeting point between public participation and private communication.
+
+Message visibility should be explicitly distinguishable from notification. Mentioning someone does not necessarily mean that a message is private. A whisper, an exclusion filter and a recipient notification are different operations and should remain different concepts internally.
+
+In particular, privacy should be enforced by the server, not merely by hiding messages in the interface. A message should have an explicit audience policy, and the sender should be able to understand who can see it before publication.
+
+The administrator and moderation system may have special access to reported or otherwise legitimately moderated material. Such access must be governed by documented rules, with a distinction between ordinary private correspondence, reported content and material subject to moderation. Private messages should never silently become public simply because an automated system has examined them.
+
+### 3. Presence is a measure of participation, not just connection
+
+Online presence is more interesting when it describes different kinds of participation.
+
+A connected user is not necessarily reading. A user who has stopped moving the mouse might still be carefully examining an old discussion. Someone who has opened a chat but never scrolled into it should not necessarily be considered an active reader.
+
+The presence model should therefore distinguish:
+
+- Active: currently interested in participating.
+- Inactive: present but not presently offering interaction.
+- Invisible: intentionally excluded from ordinary presence displays.
+
+The time intervals (now, 10 minutes, 1 hour, 6 hours and 24 hours) describe different degrees of recency, while actual activity and visibility determine whether someone belongs in a particular group.
+
+A useful improvement is to distinguish three separate events:
+
+1. Connection: the user has a live session.
+2. Attention: the user has demonstrably brought relevant content into view.
+3. Participation: the user has contributed something.
+
+These events should not be interchangeable. In particular, attention is inherently approximate; no browser can prove that a human has actually read something.
+
+The user list should prioritize meaningful participation, not simply recent connections. Anonymous and never-participating visitors can remain available in collapsed groups without dominating the interface.
+
+### 4. Personal relevance and the calculation of AD
+
+The selection of messages for AD is an opportunity to build upon the existing six-bit reputation system.
+
+Interest, verification and trust are positive dimensions. Boring, suspicious and violation are negative dimensions, with violation requiring a fundamentally different treatment from ordinary preference.
+
+The important extension is to distinguish between the quality of information and its relevance to a particular reader.
+
+A message can be excellent but irrelevant to someone. Another message can be highly relevant without being universally important. Neither should be confused with popularity.
+
+A preliminary selection model could be:
+
+    AD(message, user) =
+        w1 * personal_interest
+      + w2 * trusted_recommendations
+      + w3 * message_interest
+      + w4 * contextual_relevance
+      + w5 * importance
+      + w6 * novelty
+      - w7 * repetition_penalty
+      - w8 * user_declared_disinterest
+
+All components should be normalized to comparable scales. The weights should be configurable, and the initial implementation should prefer a small number of understandable parameters over an elaborate opaque algorithm.
+
+Trust should influence whose recommendations count, not automatically determine whether their opinions are correct. Verification should establish the strength of an identity or claim, not guarantee the quality of everything that person says.
+
+A separate distribution calculation should consider exposure:
+
+    exposure_priority =
+        importance
+      * audience_relevance
+      * underexposure_factor
+      * recency_factor
+
+The system can then distribute messages in stages: first to readers for whom they are especially relevant, then to other interested readers, and finally through occasional repetition to ensure that important information has a reasonable chance of being encountered.
+
+The user's own decisions, including what they read, dismiss, revisit and rate, should gradually influence their personal AD selection.
+
+However, these calculations should remain explainable. A user should be able to discover why something was selected, why something else was omitted, and which preferences influence the result.
+
+### 5. Reputation should be relational
+
+Trust is not a universal property that can simply be assigned to a person and imposed on everyone else.
+
+One person might trust another's mathematical judgment but not their political opinions. Someone might find a particular user interesting without wanting to receive their recommendations. A third person might consider the same user suspicious.
+
+The existing system of weighted evaluations provides a useful foundation: evaluations should have different influence depending on the relationship between the evaluator and the reader.
+
+This should be extended cautiously. Trust, verification, interest and moderation are different dimensions, and none should silently substitute for another.
+
+A person should be able to control which dimensions they display, whose evaluations they consider, and which people they exclude from their own experience.
+
+A ban should primarily establish a boundary between users, rather than automatically becoming a universal declaration about the character of the person banned. Cross-channel restrictions should be explicit and consistent, with clear rules for what happens to previously published material.
+
+An important possibility is to calculate several kinds of reputation independently:
+- General reliability: how consistently someone contributes useful and credible information.
+- Domain-specific reliability: how valuable their contributions are in particular subjects.
+- Personal affinity: how much another user appreciates their participation.
+- Community compatibility: how well their behaviour fits the rules and expectations of a particular space.
+
+These values should not be collapsed into one universal score. A person can be highly knowledgeable, personally unpopular and perfectly legitimate as a participant at the same time.
+
+### 6. Moderation as interpretation, not merely punishment
+
+A community needs rules, but applying rules requires interpretation.
+
+The moderation system should distinguish between:
+- Explicit violations of established rules.
+- Suspicious patterns that deserve examination.
+- Low-quality or repetitive contributions.
+- Differences of opinion, expression and intellectual approach.
+
+An important principle is that nobody should be judged negatively merely because of their nationality, ethnicity, gender, religion, personal identity or modality of thinking.
+
+The last category deserves particular attention. People approach the world through different cognitive and conceptual structures. Some think visually, others abstractly, verbally, mathematically, spatially or through sound and patterns. A community should not turn its preferred way of understanding into a universal criterion for intellectual legitimacy.
+
+Understandability is valuable, but it is not synonymous with simplicity. Simplicity is valuable, but it does not automatically imply truth. An unfamiliar vocabulary is not necessarily nonsense, and a complicated explanation is not necessarily profound.
+
+The moderation bot should therefore distinguish criticism of an argument from criticism of the person expressing it. It should also distinguish an unpopular interpretation from a demonstrable violation.
+
+AI moderation should initially be advisory wherever possible. Strong enforcement should be reserved for clearly defined violations, with an appeal mechanism and a record of the reason for intervention. Contextual understanding can improve gradually through examples, feedback and carefully evaluated models.
+
+The goal is not to create a community without disagreement. It is to create one in which disagreement does not automatically become hostility, exclusion or a contest over who is entitled to think differently.
+
+A particularly useful extension would be to let moderators distinguish between:
+- Removal from public presentation.
+- Temporary restriction of participation.
+- Personal filtering by an individual.
+- Formal community sanctions.
+- Preservation of evidence for an appeal or investigation.
+
+These operations have different consequences and should never be treated as interchangeable.
+
+### 7. Channels form a namespace of overlapping communities
+
+The channel structure should be understood as a hierarchy of related spaces, not simply a collection of independent chatrooms.
+
+Personal channels, Laegna, SpiReason, Cosmos and Classic represent different organizational principles.
+
+The Cosmos concept is particularly useful: it can provide a common reading space that incorporates material from selected related namespaces without making their ownership identical.
+
+For example, a message written in Laegna/Hobbies may also appear in Cosmos/Hobbies, while a message written directly in Cosmos/Hobbies remains specific to Cosmos.
+
+This is a form of controlled aggregation. The original source remains identifiable, and the user can understand whether they are reading original material or material included through another namespace.
+
+The implementation should represent this through explicit channel identities and message-source relationships, rather than copying messages into multiple rooms. This prevents duplication, inconsistent editing and confusion about ownership.
+
+Entering a nonexistent channel should be a natural operation. A channel can become established through its first meaningful contribution, subject to the namespace's permissions and rules.
+
+The same principle can be extended to Classic and AI spaces. A namespace can describe an intellectual tradition, organizational context or subject area without requiring every participant to agree with its contents.
+
+An especially useful future possibility is cross-namespace references: a message can refer to another channel or discussion without necessarily importing its entire contents. This would allow the system to develop connections between ideas while retaining the independence of their original contexts.
+
+### 8. Interface design should preserve continuity
+
+The chat interface should have a stable composition area, predictable scrolling and independent navigation where necessary.
+
+The two message columns in AD should share a scroll position because they represent parallel readings of the same information space. The username and channel-navigation pane should remain independent because it represents a different kind of navigation.
+
+The bottom composer should remain available without unnecessarily occupying space. Contextual information and configuration should be allowed to move away as the user scrolls, while important controls remain accessible.
+
+Information messages should become less intrusive through remembered dismissal preferences. Basic, Intermediate and Advanced modes can determine how much explanation a person needs before the interface stops repeatedly presenting the same guidance.
+
+Accessibility is part of the underlying information model. Colors must communicate meaning without becoming the only means of communication. In particular, the yellow used for message counters should be sufficiently dark to remain readable on white, with a separate background or border when necessary.
+
+A useful starting color is ochre (#8F6700), although the final palette should be tested for actual contrast and accessibility.
+
+Destructive actions, especially history deletion, belong in configuration and should require explicit confirmation. They should never compete visually with ordinary communication.
+
+There is also an opportunity to make the interface progressively understandable. New users should encounter a relatively simple environment, while experienced users can activate additional information, configuration and analytical controls. The underlying capabilities need not be simplified merely because the initial presentation is simple.
+
+### 9. Development should follow a basin of measurable choices
+
+The design contains many possible features, but not every possibility deserves immediate implementation.
+
+Each feature should have:
+- A clear purpose.
+- A defined source of data.
+- A measurable result.
+- A description of its interaction with existing features.
+- A known failure mode.
+- A reversible development path whenever possible.
+
+A useful initial priority calculation is:
+
+    priority =
+        user_value
+      * architectural_relevance
+      * implementation_confidence
+      / (development_cost + maintenance_cost + risk)
+
+This is not intended as an absolute mathematical truth. It is a decision aid for comparing alternatives and exposing assumptions.
+
+It is also important to distinguish between implementation priority and conceptual importance. A feature might be philosophically central but technically expensive, while another feature might be relatively uninteresting yet necessary for the entire system to function.
+
+The development sequence should establish the foundations first:
+
+1. Correct message identity, ownership, visibility and permissions.
+2. Reliable personal channels and notifications.
+3. Presence, attention and participation measurements.
+4. Chronological history and the AD selection mechanism.
+5. Namespace aggregation and navigation.
+6. Explainable trust, verification and moderation.
+7. More advanced AI interpretation and personalized discovery.
+
+The existing architecture already offers useful boundaries for this work: Registry for identities and relationships, ChatRoom for messages and presence, and SpamGate for moderation. The interface should remain a presentation of these underlying facts rather than becoming an independent source of truth.
+
+A further architectural principle is to distinguish what must be consistent from what can be personalized.
+
+Message identity, ownership, access permissions and original publication history must be consistent. Presentation, ordering, recommendations, visibility preferences and reading history can be personalized.
+
+This distinction makes it possible to provide different experiences without creating contradictory versions of reality.
+
+### 10. The larger idea
+
+Ultimately, this project explores a different relationship between communication and information.
+
+A conversation is not merely a sequence of sentences. It is a developing network of people, intentions, references, interests, interpretations and memories.
+
+Chronology preserves what happened. Selection helps us discover what matters. Trust helps us interpret who is speaking. Visibility establishes who participates in which conversation. History makes the entire process recoverable.
+
+The philosophical objective is to combine these dimensions without reducing them to one universal ranking or one imposed interpretation.
+
+A good information system should neither force everyone to see everything in the same way nor isolate everyone in a private world of their own preferences. It should provide common ground, multiple perspectives and meaningful control over the relationship between them.
+
+The coffee-shop metaphor remains appropriate: people can enter, encounter something interesting, exchange a few words, stay for a longer discussion or simply observe. The place should be welcoming without requiring intellectual uniformity, structured without becoming bureaucratic, and personal without losing its common character.
+
+The system should also recognize that not everything valuable is immediately popular, not everything unpopular is worthless, and not everything that attracts attention deserves more of it.
+
+The distinction between chronological history and personalized discovery is therefore fundamental. History should preserve the possibility of understanding what happened, while discovery should continually explore what might be worth understanding next.
+
+**The chat is therefore not just a place to send messages. It is an evolving environment for attention, communication, discovery and shared reasoning.**
+
+---
+
+***My initial coverage:***
+
 # Main Chat
 
 User list:

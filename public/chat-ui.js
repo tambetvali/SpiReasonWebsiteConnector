@@ -8,11 +8,7 @@
 
   const style = document.createElement("style");
   style.textContent = `
-  .msg .row { display: flex; gap: 10px; align-items: flex-start; }
   .msg .main { flex: 1 1 auto; min-width: 0; }
-  .msg img.av { border-radius: 50%; object-fit: cover; flex: 0 0 auto; border: 1px solid var(--line); background: var(--soft); }
-  .msg img.av.big { width: 44px; height: 44px; }
-  .msg img.av.small { width: 22px; height: 22px; margin-top: 2px; }
   .msg.is-short .said .body { font-size: 1.12em; }
   .msg.is-long .said .body { font-size: 12px; line-height: 1.45; color: var(--ink); }
   .msg.is-long .who { font-size: 12px; }
@@ -37,17 +33,24 @@
   button.pickb { font-size: 11px; padding: 0 6px; border-radius: 999px; } button.pickb.on { background: #d97706; color: #fff; }
   .msg.info { opacity: .78; } .msg.info .said .body { font-size: 11px; max-height: 3.2em; overflow: hidden; }
   .msg.info .said .body.open { max-height: none; }
+  .msg .row { display: flex; gap: 10px; align-items: flex-start; }
+  .msg.is-poster .row { align-items: center; gap: 14px; }
+  .avwrap { position: relative; display: block; flex: 0 0 auto; border-radius: 50%; overflow: hidden; }
+  .avwrap.big { width: 64px; height: 64px; } .avwrap.mid { width: 36px; height: 36px; } .avwrap.small { width: 22px; height: 22px; margin-top: 2px; }
+  .avwrap .letter { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700;
+    background: hsl(var(--h, 210) 55% 45%); }
+  .avwrap.big .letter { font-size: 28px; } .avwrap.mid .letter { font-size: 16px; } .avwrap.small .letter { font-size: 11px; }
+  .avwrap img.av { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; background: transparent; }
+  .msg.is-short .said .body { font-size: 15px; line-height: 1.35; }
+  .msg.is-poster .said .body { font-size: clamp(26px, 4.6vw, 50px); line-height: 1.08; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .msg.is-poster .said .thumb { max-height: 168px; max-width: 240px; }
+  .msg { contain: layout style; }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
   .pane .col { min-width: 0; }
   @media (min-width: 700px) { .pane .col { max-height: 62vh; overflow-y: auto; } }
   @media (max-width: 699px) { .pane.two { grid-template-columns: 1fr; } }
-  .avwrap { position: relative; display: inline-block; flex: 0 0 auto; }
-  .avwrap img.av { position: absolute; left: 0; top: 0; }
-  .av.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; border-radius: 50%; flex: 0 0 auto; }
-  .av.letter.big { width: 44px; height: 44px; font-size: 20px; }
-  .av.letter.small { width: 22px; height: 22px; font-size: 11px; margin-top: 2px; }
   .msg.removed { opacity: .55; border-left: 3px solid #dc2626; }
   button.scores { display: inline-flex; gap: 3px; padding: 0 4px; font-size: 11px; border-radius: 6px; }
   .sc.c { color: #2563eb; } .sc.p { color: #d97706; } .sc.e { color: #dc2626; }
@@ -120,15 +123,14 @@
   const markRead = (id) => { readSet.add(id); try { localStorage.setItem("laegos.read", JSON.stringify([...readSet].slice(-500))); } catch { /* private mode */ } };
   const isHot = (m) => !m.info && !readSet.has(m.id) && m.scores && ((m.scores.common.score + m.scores.personal.score) >= 1 || (m.picks || 0) >= 1);
 
-  function avatarHtml(m, big) {
-    const size = big ? "big" : "small";
+  function avatarHtml(m, size) {
     const letter = escapeHtml(String(m.display || m.author || "?").trim().charAt(0).toUpperCase() || "?");
-    // A letter in a colour of the name until the real picture has loaded, or when there is none.
-    const fallback = `<span class="av ${size} letter" style="background:hsl(${hue(m.author || m.display)} 55% 45%)">${letter}</span>`;
-    if (!m.author || hasIcon.get(m.author) === false) return fallback;
-    return `<span class="avwrap">${fallback}<img class="av ${size}" alt="" loading="lazy" data-author="${escapeHtml(m.author)}" ` +
-      `src="/api/icon?id=${encodeURIComponent(m.author)}" /></span>`;
+    const img = (!m.author || hasIcon.get(m.author) === false) ? "" :
+      `<img class="av" alt="" loading="lazy" data-author="${escapeHtml(m.author)}" src="/api/icon?id=${encodeURIComponent(m.author)}" />`;
+    // The wrapper has its size whatever is inside, so the text never runs under a picture.
+    return `<span class="avwrap ${size}" style="--h:${hue(m.author || m.display)}"><span class="letter">${letter}</span>${img}</span>`;
   }
+  const isPoster = (t) => { const w = t.trim().split(/\s+/).filter(Boolean); return w.length >= 1 && w.length <= 4 && t.trim().length <= 40 && !/\n/.test(t); };
 
   async function sendAxis(target, axis, on) {
     const res = await fetch("/api/chat/axis", { method: "POST", headers: { "content-type": "application/json" },
@@ -193,16 +195,17 @@
 
   window.messageNode = function (m) {
     const text = String(m.text || m.body || "");
-    const short = text.length <= SHORT_CHARS && (text.match(/\n/g) || []).length < 2;
+    const poster = isPoster(text);
+    const short = poster || (text.length <= SHORT_CHARS && (text.match(/\n/g) || []).length < 2);
     const folds = text.length > READ_MORE_CHARS || (text.match(/\n/g) || []).length > 4 || Boolean(m.info && text.length > 120);
     const own = Boolean(identity.user && m.author && m.author === identity.user);
     const el = document.createElement("div");
-    el.className = "msg " + (short ? "is-short" : "is-long") + (m.removed ? " removed" : "");
+    el.className = "msg " + (poster ? "is-poster" : short ? "is-short" : "is-long") + (m.removed ? " removed" : "");
     el.dataset.id = m.id;
     const who = m.display || m.author || "visitor";
     const thumbUrl = `/api/chat/thumb?id=${encodeURIComponent(m.id)}`;
     el.innerHTML =
-      `<div class="row">${avatarHtml(m, short)}<div class="main">` +
+      `<div class="row">${avatarHtml(m, poster ? "big" : short ? "mid" : "small")}<div class="main">` +
       `<div class="head"><span class="who">${escapeHtml(who)}</span>${m.handle ? `<span class="handle">@${escapeHtml(m.handle)}</span>` : ""}<span class="when">${when(m.at)}</span>` +
       (m.removed ? ` <span class="flag">removed, you see it as an administrator</span>` : "") +
       (m.scores ? ` <button type="button" class="scores" title="Scores: common, yours, enforced. Click for the six.">` +
@@ -244,7 +247,7 @@
     };
     const av = el.querySelector("img.av");
     if (av) {
-      av.onload = () => { hasIcon.set(m.author, true); const l = av.parentNode.querySelector(".letter"); if (l) l.remove(); };
+      av.onload = () => { hasIcon.set(m.author, true); const l = av.parentNode.querySelector(".letter"); if (l) l.style.visibility = "hidden"; };
       av.onerror = () => { hasIcon.set(m.author, false); av.remove(); };
     }
     const more = el.querySelector(".more");
@@ -284,34 +287,58 @@
     return list.sort((a, b) => (a.at || 0) - (b.at || 0));
   }
 
+  // A column keeps its message nodes: a node is rebuilt only when what it shows has changed, and moved only
+  // when it is out of place. A poll that brings nothing new touches nothing, so nothing flickers or jumps.
+  const colState = new WeakMap();
+  const sig = (m) => JSON.stringify([m.id, m.text || m.body, m.display, m.handle, m.thumb, m.removed, m.info, m.picks, m.my_pick,
+    m.mine, m.author_mine, m.scores && [m.scores.common.score, m.scores.personal.score, m.scores.common.levels,
+    m.scores.personal.levels, Object.values(m.scores.enforced || {}).join("")], identity.user,
+    feed.viewerRole, Boolean(isHot(m))]);
+  function carry(from, to) {
+    const body = from.querySelector(".body"), more = to.querySelector(".more");
+    if (body && body.classList.contains("open")) { const nb = to.querySelector(".body"); if (nb) nb.classList.add("open"); if (more) more.textContent = "show less ▴"; }
+    const k = from.querySelector(".slot").dataset.k;
+    if (k) { const b = to.querySelector(k === "six" ? ".scores" : `.act[data-g="${k}"]`); if (b) b.click(); }
+  }
   function fill(col, list, stick, emptyText) {
     if (!col) return;
+    let st = colState.get(col);
+    if (!st) { st = new Map(); colState.set(col, st); col.innerHTML = ""; }
+    if (!list.length) {
+      if (!col.querySelector(".hint")) { col.innerHTML = `<p class="hint">${emptyText}</p>`; st.clear(); }
+      return;
+    }
+    const hint = col.querySelector(".hint"); if (hint) hint.remove();
     const near = col.scrollHeight - col.scrollTop - col.clientHeight < 90;
     const top = col.scrollTop;
-    const open = new Set([...col.querySelectorAll(".msg .body.open")].map((b) => b.closest(".msg").dataset.id));
-    const slots = new Map([...col.querySelectorAll(".msg")].filter((n) => n.querySelector(".slot").dataset.k).map((n) => [n.dataset.id, n.querySelector(".slot").dataset.k]));
-    col.innerHTML = "";
-    if (!list.length) { col.innerHTML = `<p class="hint">${emptyText}</p>`; return; }
+    const keep = new Set();
+    let prev = null, changed = false;
     for (const m of list) {
-      const node = messageNode(m);
-      if (open.has(String(m.id))) {
-        const body = node.querySelector(".body"), more = node.querySelector(".more");
-        if (body) body.classList.add("open");
-        if (more) more.textContent = "show less ▴";
+      const s = sig(m);
+      let e = st.get(m.id);
+      if (!e || e.sig !== s) {
+        const node = messageNode(m);
+        if (e && e.node.parentNode === col) { carry(e.node, node); col.replaceChild(node, e.node); }
+        e = { sig: s, node };
+        st.set(m.id, e);
+        changed = true;
       }
-      const k = slots.get(String(m.id));                      // a panel somebody is using stays open
-      if (k) { const b = node.querySelector(k === "six" ? ".scores" : `.act[data-g="${k}"]`); if (b) b.click(); }
-      col.appendChild(node);
+      keep.add(m.id);
+      const want = prev ? prev.nextSibling : col.firstChild;
+      if (e.node !== want) { col.insertBefore(e.node, want); changed = true; }
+      prev = e.node;
     }
-    if (stick === "bottom") { if (near || stick === "force") col.scrollTop = col.scrollHeight; else col.scrollTop = top; }
-    else col.scrollTop = top;
+    for (const [id, e] of st) if (!keep.has(id)) { e.node.remove(); st.delete(id); changed = true; }
+    if (!changed) return;
+    col.scrollTop = (stick === "bottom" && near) ? col.scrollHeight : top;
   }
 
   window.repaintLog = function (stick) {
     shell();
     const all = merged();
     const note = $("#log .roleNote");
-    if (note) note.textContent = feed.viewerRole && !["visitor", "user"].includes(feed.viewerRole) ? `you are: ${feed.viewerRole}` : "";
+    const roleText = feed.viewerRole && !["visitor", "user"].includes(feed.viewerRole) ? `you are: ${feed.viewerRole}` : "";
+    if (note && note.textContent !== roleText) note.textContent = roleText;
     const force = stick === true;
     if (tab === "all") { fill($("#colAll"), all, "bottom", "Nothing has been said yet."); if (force) { const c = $("#colAll"); c.scrollTop = c.scrollHeight; } return; }
     const left = all.slice(-300);                          // everything, in time: no filter
@@ -458,7 +485,19 @@
   }, true);
 
   // Choosing a picture saves it: no second press.
-  $("#myIcon").addEventListener("change", () => { if ($("#myIcon").files[0]) $("#meRow").requestSubmit(); });
+  $("#myIcon").addEventListener("change", () => {
+    const file = $("#myIcon").files[0], note = $("#meNote");
+    if (!file) return;
+    if (file.size > PICTURE_MAX) {                          // told at once, before anything is sent
+      note.textContent = `That picture is ${Math.round(file.size / 1024)} KB. 256 KB is the most.`;
+      $("#myIcon").value = ""; return;
+    }
+    // Shown on the button at once; the saved one comes back if saving fails.
+    const url = URL.createObjectURL(file);
+    $("#myAvatar").innerHTML = ""; const img = new Image(); img.alt = ""; img.src = url; $("#myAvatar").appendChild(img);
+    note.textContent = `Picture chosen: ${Math.round(file.size / 1024)} KB. Saving…`;
+    $("#meRow").requestSubmit();
+  });
 
   // ---- who I am: kept, so a name and a picture are permanent ----------------------------------------
   const ME_KEY = "laegos.me";
@@ -477,7 +516,31 @@
       identity.display = mine.display; $("#whoami").textContent = mine.display;
     } else if (me.display) keepMe({ user: identity.user, display: me.display });
     if (me.handle) { keepMe({ handle: me.handle }); const h = $("#myHandle"); if (h && !h.value) h.value = me.handle; }
+    applyName(me.display);
   }
+  // The name the server (or this browser) knows goes everywhere the name is shown, and into the box.
+  function applyName(name) {
+    if (!identity.user || !name || name === identity.user || name === "signed in") return;
+    identity.display = name;
+    const w = $("#whoami"); if (w) w.textContent = name;
+    const input = $("#myNameInput");
+    if (input && !input.dataset.touched && document.activeElement !== input) input.value = name;
+    paintMe();
+  }
+  let healTries = 0;
+  async function healName() {
+    if (!identity.user) return;
+    const input = $("#myNameInput");
+    if (identity.display && identity.display !== "you") { applyName(identity.display); return; }
+    const mine = savedMe();
+    if (mine.user === identity.user && mine.display) applyName(mine.display);      // at once, from this browser
+    if (healTries++ >= 12) return;
+    try {
+      const me = await (await fetch("/api/whoami", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
+      if (me && me.display) { keepMe({ user: identity.user, display: me.display }); applyName(me.display); }
+    } catch { /* the next tick */ }
+  }
+  { const i = $("#myNameInput"); if (i) i.addEventListener("input", () => { i.dataset.touched = "1"; }); }
 
   (function controls() {
     const who = $("#whoami");
@@ -512,7 +575,7 @@
     const sel = $("#statusSel"), out = $("#signOutBtn");
     if (sel) sel.hidden = !on;
     if (out) out.hidden = !on;
-    if (on) ensureMe();
+    if (on) { ensureMe(); healName(); }
   }
 
   // ---- inside a frame (spireason.neocities.org) ---------------------------------------------------

@@ -501,12 +501,17 @@ const app = {
             const token = ((request.headers.get("cookie") || "").match(/laegos_session=([^;]+)/) || [])[1] || "";
             // The page shows the composer from the cookie at once and asks this only for the name.
             // So the store gets one second and no more: a slow store must not leave the page waiting.
-            const profile = await Promise.race([
+            let profile = await Promise.race([
               // No display here: a name the person chose is never overwritten by the provider's.
               reg(env, "/upsert", { id: session.id, email: session.email || "", display: "",
                 provider: session.provider, providerId: session.id }).catch(() => null),
               new Promise((r) => setTimeout(() => r(null), 2500)),
             ]);
+            // A slow start is not a missing profile: ask once more, plainly, before giving up on the name.
+            if (!profile || profile.error) {
+              profile = await Promise.race([reg(env, "/user", { id: session.id }).catch(() => null),
+                new Promise((r) => setTimeout(() => r(null), 4000))]);
+            }
             if (!profile || profile.error) {
               return json({ id: session.id, email: session.email || "", display: session.name || "",
                 name: session.name || "", providers: providerList(env), bits: 0, token,

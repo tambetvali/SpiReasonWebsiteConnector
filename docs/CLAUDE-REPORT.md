@@ -154,3 +154,23 @@ Open `/chat` once with Ctrl+F5, then the Neocities pages with the new snippet. S
   `ambition: ["boring"]`. `rank()` and `isInfo()` are in `src/scores.js` and tested.
 - **"Advertisement mode"** is read here as the priority view; if something else is meant (a separate display mode for
   announcements), say so and it gets its own step.
+
+
+---
+
+# Iteration 6 — design, no flutter, the name
+
+- **Text no longer runs under a picture.** The avatar sits in a box of fixed size (64 / 36 / 22 px) that exists whether
+  the picture has loaded or not; the picture covers a coloured letter instead of replacing it.
+- **Three sizes of message.** *Poster*: one to four words, at most 40 characters, one line: 26–50 px bold, with a 64 px
+  avatar and a picture as large as the large one before. *Short*: a sentence, 15 px, 36 px avatar. *Long*: 12 px, 22 px
+  avatar, folded behind *read more*.
+- **No flutter.** Each column keeps its message nodes (keyed by message id): a node is rebuilt only when what it shows has
+  changed and moved only when it is out of place; scroll position is kept unless you are at the bottom. Measured in a
+  browser: 0 DOM changes and 0 rebuilds in 10 s of polling with unchanged data (it was a full rebuild every 4 s).
+- **The name.** Root cause of "you / Anonymous until I set it again": the first sign-in answer can come from a cold start
+  without the profile, and the page never asked again. The server now asks the registry once more before answering
+  without a name; the page heals it (browser copy at once, server again up to 12 times), fills the name box, the
+  header and the composer. Checked against the real Worker in a browser: header "Anna", box "Anna", still signed in after reload.
+- **Picture.** A file over 256 KB is refused the moment it is chosen; a valid one shows on the picture button at once and is
+  saved; the saved picture loads into the button on entry.

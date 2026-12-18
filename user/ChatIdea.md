@@ -139,6 +139,3 @@ Pure yellow (`#FFFF00`) is nearly invisible on a white background (`#FFFFFF`), y
 * **Reserve brighter yellows for large text:** For large text (`18pt+` regular or `14pt+` bold), WCAG requires a lower **3.0:1** contrast ratio. In these cases, brighter shades like **Goldenrod (`#DAA520`)** or **Mustard (`#C9A227`)** remain readable.
 * **Invert the pairing for vibrant yellow:** If your brand or design requires true bright yellow (`#FFFF00` or `#FFD700`), use it as a **background fill or highlight** paired with black (`#000000`) text—this delivers a crisp **19.55:1** contrast ratio.
 * **Verify custom shades:** You can test any custom foreground and background pairing using the [WebAIM Contrast Checker](https://webaim.org).
-
-
-Two tabs a

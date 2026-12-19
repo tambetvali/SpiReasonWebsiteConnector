@@ -378,9 +378,58 @@ Channel tabs:
 - "Classic" makes "Classic", "AI", etc. appear - "Classic" is like "Cosmos" to "AI" and other labels which will all be Laegna-SpiReason work which is fully Latin-Classic based, or whose such branch is discussed.
 - "All" makes "Cosmos" select all classic and all laegna centers at the same time;
   - while "Laegna", "SpiReason" and currently just "AI" can be chosen.
+  - altough "Cosmos" is shown, "Metacosmos" is the actual backup and contains Metacosmos => Cosmos and Metacosmos => Classic (the latin binary science tradition alternative to Cosmos, i.e. laegna topics in classic language and also, Laegna AI which does not actually incorporate Laegna theory or language, altough I chose the same letters always when I had to choose ones, because in classic it's simply free - typical author needs to create guideline, and where applicable, laegna still holds as framework of these texts, altough it's rather the set of Python libraries given in LaeArve/Books/Environmemt).
 
 Both Laegna and Classic have these small number of main names:
 - Yet, if they are chosen, tabs contain 1-2 selections but left panel should contain main channels, expansible, before the usernames.
+
+Also, could it be feasible that if email-password is not active, or the user message entry - then scrolling down also scrolls down the main input bar above the ce-ad, and hovering the area would pop it up?
+
+Could text and icon size change already when one enters the text; as one writes it longer, it changes the classes and images, but not text:
+- Not by changing it's html, but only styles and classes which never affect cursor position and other critical things, but the entry box should:
+  - Tambet Väli @tambetvali 17:00 0 0 0 Ambition ▾ - this is for given name, username, time, etc.
+    - On the right side, there should be the text type buttons - bold, italic, text etc.
+      - So, the input looks like edit with text features;
+        - user and username are not input boxes when not focused;
+          - they appear only after both have been loaded from database and connected to user.
+          - when user clicks them, they can change their name and username, and this does not just change but gives confirmation box where user must enter a code they are shown, such as old username or three-digit number; in configuration, user could disable copy-paste from this popup or specifically, the code, to make sure it's fully aware activity taking a few seconds.
+- The input area blends more into flow of messages.
+
+If user has any tags *in beginning of their message*, such as "@<otherusername>&whisper", all of them with space after are by default in beginning of each next message, until they are removed from the message and then, also do not appear in the next one.
+
+When scrolled some up, arrow appears in bottom middle, but not immediately - after some half pages when it's really hard to scroll down -, which allows smooth scrolling to the end of message stream and anchoring there; if scrolled up it should be remembered how much must be visible of the last visible message; if the message disappears, scroll must also be renewed as well as in any other activity, to keep this position constant. In later versions, inside the chat area there is fixed icon at top left, and this means also some padding or empty space "before" or over the messages so that the top message does not remain statically behind any button areas.
+
+Currently, at 19/12/2026:
+- https://spireason.neocities.org/chat/ - does not show left pane, this should be a default.
+- https://spireason.neocities.org/ - iframe chat shows left pane in chat, this should be default.
+- the left frame, altough default is the current mode, should be expandable and collapsible:
+  - this is also part of mobile support activity, where the small phone screen is really disturbed by this;
+    - on phones, collapsed left pane could temporarily appear as tab; if it's opened when the tab is, last tab which was open before, or the default tab of two-column chat, is opened.
+   
+The chat behind should be really robust and not right away, but maybe over some iterations after critical, visible things are solved (because this does not affect functionality, but currently, at 19/12/2026, we still work on basic functionality and for some time, if they are not separate for any reason this could boost-up the development by keeping local information local; if files are moved list of files to be deleted is needed as addition to updates):
+- By using "rings", two ways, Connectors of other websites made based on this one should be fully supported, so Laegna-SpiReason real specifics should move somewhere in templates, to string constants or configuration files rather than built-in string literal which is directly-in-place, rather, it should be abstract - in cases of, either html template, json, xml for client-side, maybe even with Schema, etc., but in each case the direct Laegna-SpiReason specifics should move to:
+  - "themes/spireason" - for design, layout, html templates.
+  - "profile/spireason" - for page structures, links, even the names laegna & spireason.
+  - "schemas/spireason/chat" - for which channels are available and how to locate them.
+  - "schemas/spireason/*" - sql schemas, file folder structures, file formats and other common denominators of it's calculus and storage could be given.
+  - "profile/tambetvali" - this could directly set up my private chat etc.;
+    - if other users have cloned the Connector and replaced home page data for their own page because it must belong to their control, of if they contribute their user data to my connector repository;
+      - For moderation systems, possibly we want to hash and keep versioned permalink, even if we show user the initial link until it's old;
+        - If user pastes github link for example, a definite link which contains *this exact version* is used actually, and updated each time based on original resource and where it now points: so that when link is updated, our link is outdated until moderation bot or AI has confirmed that the *new* link is now moderated.
+
+We should apply our moderation bot to all links in repositories, profile links, chat:
+- But this moderation level is lower, because we do not go to direct context, it just removes the sites which appear to clearly be something like nazy hitler propaganda, porno etc, but leaves the nuanced cases to where they are explicitly reported; if we get free-time moderators this could be extended to manual review, delays, temporary invisibility of links and acceptance of explanations of users who happened to be there.
+- If we ever need "adult" content for anything in discussions, for example for some health matters and their backgrounds, we keep that self-reference to 6th bit negation of rank, if you point to you and your profile and information (you could be Anonymous Alcoholics as an organization, with profile page and perhaps, Connector instance with your own website and profile data, server and space usage
+  - then we need *redirect* function for profiles with connectors;
+  - if they are explicitly "adult" by self-ranking, an AI moderator sets a special exception which is used only if this is enabled, then they do not have to mark posts;
+  - if the "adult" is removed, posts must first be marked and it should ask for code where user agrees also that it's set message-wise).
+  - anonymous alcoholics thing is also not the topmost priority, altough why not - they could have a clone of this Connector even if not being part of our ring. https://gitlab.com/tambetvali/traditionandfreedom - the problem is, I have already touched the alcoholics thing right here.
+
+---
+
+Google AI:
+
+> Can you write an article on this, about github, gitlab and some examples if some providers are not guaranteed to grant this; how much of this could be achieved in neocities or general internet, given in each case, and make it clear this is the question, I want to store hash, uri, timestamp and possibly something more. Could we support enough links that users can share meaningful content and, the chat remains moderated and summaries do not fail, even if user themselves is malicious or their services disturbed (but we trust the legal data in github documents, such as not doing it themselves unless legally required - and then, would our hash probably fail unless it's already some government and their own business?).
 
 ---
 

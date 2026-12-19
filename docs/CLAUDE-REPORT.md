@@ -210,3 +210,11 @@ See `docs/PLAN-FROM-USER-DOCUMENTS.md` for the table of what the two user docume
 one scroll container; the input line stays visible when scrolled to the top; columns bottom-aligned; on a 390 px screen only
 the AD column shows; the name row is closed until the name is clicked, then holds the current name.
 Obsolete files: none were moved in this step.
+
+
+---
+
+# Iteration 9 — audiences (Stage B, first half)
+
+See `docs/PLAN-FROM-USER-DOCUMENTS.md`, Stage B. New files: `src/audience.js`, `tests/audience.test.js` (77 tests in all).
+The `messages` table gains a nullable `audience` column (added on start, old rows stay public). No files to delete.

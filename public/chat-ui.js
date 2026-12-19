@@ -76,6 +76,10 @@
     .tools .hint { display: none; }
   }
   @media (max-width: 560px) { #rings, #counts, #bits3, .here, .tools .hint { display: none !important; } }
+  .flag.aud { color: var(--ochre); border: 1px solid var(--ochre); border-radius: 999px; padding: 0 6px; font-size: 11px; }
+  #audPreview { padding: 2px 10px; font-size: 12px; color: var(--ochre); } #audPreview:empty { display: none; }
+  #toLatest { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 5; border-radius: 999px; padding: 4px 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.25); }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -245,6 +249,9 @@
       (isHot(m) ? ` <button type="button" class="readx" title="Read: it stays in its place, no longer highlighted">x</button>` : "") +
       (m.picks || (identity.user && !own) ? ` <button type="button" class="pickb${m.my_pick ? " on" : ""}" title="Your one pick of the day: the message you find interesting today. The highlighter favours it.">★${m.picks ? " " + m.picks : ""}</button>` : "") +
       (m.info ? ` <span class="flag">info</span>` : "") +
+      (m.audience ? ` <span class="flag aud" title="Only these people can see it">${m.audience.private
+        ? "&#128274; to " + (m.audience.to.length ? m.audience.to.map((h) => "@" + escapeHtml(h)).join(" ") : "the channel owner")
+        : "hidden from " + m.audience.avoid.map((h) => "@" + escapeHtml(h)).join(" ")}</span>` : "") +
       (identity.user ? ` <button type="button" class="act" data-g="awards">${own ? "Ambition" : "Awards"} ▾</button>` +
         (own ? "" : ` <button type="button" class="act" data-g="reports">Reports ▾</button>`) : "") +
       `</div><div class="slot"></div>` +
@@ -315,6 +322,16 @@
     // The name row opens with a click on your name or picture, and closes when you are done.
     const toggle = () => { if (identity.user && $("#meRow")) $("#meRow").classList.toggle("open"); };
     $("#myAvatar").addEventListener("click", toggle); $("#myNameText").addEventListener("click", toggle);
+    // After about half a page upwards an arrow appears; it takes you smoothly back to the newest message.
+    const arrow = document.createElement("button");
+    arrow.id = "toLatest"; arrow.type = "button"; arrow.hidden = true; arrow.textContent = "\u2193 Latest"; arrow.title = "Back to the newest message";
+    arrow.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    document.body.appendChild(arrow);
+    let ticking = false;
+    box.addEventListener("scroll", () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => { ticking = false; arrow.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < box.clientHeight * 0.6; });
+    }, { passive: true });
   }
   function shell() {
     layout();
@@ -454,6 +471,35 @@
     } catch { /* the next poll will do */ } finally { feedBusy = false; feedAt = Date.now(); }
   }
   window.requestHistory = () => refreshFeed(true);
+  // Leading recipient tags (@name&whisper, @name&avoid, &whisper) stay in the next draft until the writer removes them.
+  const TAGRE = /^(?:(?:@[a-z0-9-]{2,24})+&(?:whisper|avoid)|&(?:whisper|avoid))$/i;
+  function leadingTags(text) {
+    const out = [];
+    for (const w of String(text).trim().split(/\s+/)) { if (TAGRE.test(w)) out.push(w); else break; }
+    return out.join(" ");
+  }
+  function audiencePreview(text) {
+    const words = String(text).trim().split(/\s+/).filter(Boolean);
+    const tags = [];
+    let i = 0, j = words.length - 1;
+    while (i <= j && TAGRE.test(words[i])) tags.push(words[i++]);
+    while (j >= i && TAGRE.test(words[j])) tags.push(words[j--]);
+    if (!tags.length) return "";
+    const to = [], avoid = [];
+    let owner = false;
+    for (const t of tags) {
+      const m = /^((?:@[a-z0-9-]+)+)&(whisper|avoid)$/i.exec(t);
+      if (!m) { if (/whisper/i.test(t)) owner = true; continue; }
+      const names = m[1].toLowerCase().split("@").filter(Boolean);
+      (m[2].toLowerCase() === "whisper" ? to : avoid).push(...names);
+    }
+    if (to.length || owner) return "\u{1F512} Only you and " + (to.length ? to.map((h) => "@" + h).join(" ") : "the channel owner") + " will see this.";
+    return avoid.length ? "Everyone except " + avoid.map((h) => "@" + h).join(" ") + " will see this." : "";
+  }
+  function updateAudience() {
+    const el = $("#audPreview"), box = $("#body");
+    if (el && box) { const t = audiencePreview(box.value); if (el.textContent !== t) el.textContent = t; }
+  }
   const ambitionBits = () => [...document.querySelectorAll("#ambition input:checked")].map((i) => i.value);
 
   window.sendMessage = async function (e) {
@@ -464,6 +510,7 @@
     if (!identity.user) { paintSignedIn(false); return; }
     const note = $("#meNote");
     const ambition = ambitionBits();
+    const carry = leadingTags(text);
     box.value = "";
     paintSend();
     growBox();
@@ -478,6 +525,7 @@
         $("#clipPeek").hidden = true; $("#clipPeek").src = ""; $("#clipClear").hidden = true; $("#clipInput").value = "";
         for (const i of document.querySelectorAll("#ambition input")) i.checked = false;
         addMessage({ ...data, display: data.display || identity.display, author: data.author || identity.user });
+        if (carry) { box.value = carry + " "; paintSend(); growBox(); updateAudience(); }
         return;
       }
       box.value = text; paintSend(); growBox();
@@ -499,6 +547,10 @@
     d.innerHTML = `<summary title="Set bits on your own message before it is posted">Ambition</summary>` +
       AX.map(([k, , full]) => `<label><input type="checkbox" value="${k}" /> ${k === "malicious" ? "Adult" : full}</label>`).join("");
     form.prepend(d);
+    const prev = document.createElement("div");
+    prev.id = "audPreview"; prev.setAttribute("aria-live", "polite");
+    form.insertBefore(prev, form.querySelector(".inputrow") || null);
+    $("#body").addEventListener("input", updateAudience);
   })();
 
   // ---- name and picture: up to 256 KB, saved in two calls ---------------------------------------
@@ -528,6 +580,18 @@
     const mineNow = savedMe();
     const handleChanged = handle && handle.toLowerCase() !== String(mineNow.handle || "").toLowerCase();
     if (!name && !file && !handleChanged) { note.textContent = "Write a name or a username, or choose a picture."; return; }
+    // Changing who you are is a different act from writing a message: it asks for a code you must read and type.
+    const nameChanged = Boolean(name && identity.display && identity.display !== "you" && name !== identity.display);
+    if ((nameChanged || (handleChanged && mineNow.handle)) && window.__codeOk !== true) {
+      const code = String(100 + Math.floor(Math.random() * 900));
+      note.innerHTML = `To change your name or username type <b>${code}</b>: <input id="confirmCode" size="4" inputmode="numeric" autocomplete="off" /> <button type="button" id="confirmBtn">Confirm</button>`;
+      $("#confirmBtn").onclick = () => {
+        if ($("#confirmCode").value.trim() === code) { window.__codeOk = true; $("#meRow").requestSubmit(); }
+        else { $("#confirmCode").value = ""; $("#confirmCode").placeholder = "again"; }
+      };
+      return;
+    }
+    window.__codeOk = false;
     note.textContent = "Saving…";
     try {
       if (name) {

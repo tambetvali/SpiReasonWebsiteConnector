@@ -3,6 +3,7 @@
 // because it only ever asks `env.REGISTRY`, `env.CHAT` and `env.SPAM` for a `fetch`.
 import { Registry } from "./registry.js";
 import { ChatRoom } from "./chat.js";
+import { parseAudience, audienceOf } from "./audience.js";
 import { SpamGate } from "./spam.js";
 import { handleMcp, pluginPage } from "./mcp.js";
 
@@ -346,7 +347,10 @@ const app = {
             // No session, no message: a name in the body is not a name anybody proved.
             if (!session) return json({ error: "sign in to write here" }, 401);
             const handles = Array.isArray(body.handles) ? body.handles.slice(0, 8) : [];
-            const text = String(body.text || "").trim();
+            // Directives (@name&whisper, @name&avoid) are read here and enforced by the room.
+            const parsed = parseAudience(String(body.text || ""));
+            const text = parsed.text.trim();
+            for (const h of parsed.to) if (!handles.includes(h)) handles.push(h);
             if (!text && !body.image) return json({ error: "empty message" }, 400);
             const kick = await reg(env, "/kick", { id: session.id }).catch(() => null);
             if (kick && kick.kicked) return json({ error: "a fresh enforced violation blocks posting" }, 403);
@@ -360,13 +364,14 @@ const app = {
             const user = await reg(env, "/user", { id: session.id }).catch(() => null);
             const out = await chatApi(env, "/post", { room: body.room || "lobby", text, author: session.id,
               display: shownName(user, session.id), image: body.image || null, handles,
-              flags: (verdict && verdict.bit) || 0,
+              flags: (verdict && verdict.bit) || 0, audience: audienceOf(parsed),
               ambition: Array.isArray(body.ambition) ? body.ambition.slice(0, 6) : [] });
             return json(out, out && out.error ? 400 : 200);
           }
           case "/api/chat/thumb": {
             const id = body.id || url.searchParams.get("id") || "";
-            return pictureResponse(await chatApiRaw(env, "/thumb", { id }), 86400);
+            return pictureResponse(await chatApiRaw(env, "/thumb", { id, viewer: session ? session.id : null,
+              viewerHandle: session ? await handleOf(env, session) : "" }), 86400);
           }
           // The numbers a "👤💬" button shows: new since you last looked, and since you last spoke.
           // No cookie needed: a page that has never signed in gets the plain total, and says so.
@@ -393,7 +398,7 @@ const app = {
           case "/api/chat/feed": {
             const role = await roleOf(env, session);
             const f = await chatApi(env, "/feed", { room: body.room || "lobby", window: body.window || 2592000,
-              viewer: session ? session.id : null, viewerRole: role });
+              viewer: session ? session.id : null, viewerHandle: session ? await handleOf(env, session) : "", viewerRole: role });
             if (f && Array.isArray(f.recent)) {
               const names = await liveNames(env, f.recent.map((m) => m.author));
               for (const m of [...f.recent, ...f.priority]) {

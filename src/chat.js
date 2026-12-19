@@ -6,6 +6,7 @@
 // its own classes, so this import must never be a hard requirement for the web layer.
 const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
+import { canSee } from "./audience.js";
 import { AXES, roleWeight, views, rank, scoreOf, isInfo } from "./scores.js";
 
 const RINGS = [600, 3600, 21600, 86400];
@@ -22,6 +23,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY, room TEXT, author TEXT, display TEXT, body TEXT,
       created_at INTEGER, flag INTEGER DEFAULT 0)`);
+    // Who may see a message (JSON: private, to, avoid, owner), null for everybody. Enforced here, not in the page.
+    try { this.sql.exec("ALTER TABLE messages ADD COLUMN audience TEXT"); } catch { /* there */ }
     // One picture per message, at most 256 KB, kept beside the words and served by the room.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS thumb (
       message_id TEXT PRIMARY KEY, mime TEXT, bytes BLOB, updated_at INTEGER)`);
@@ -226,15 +229,15 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     };
   }
 
-  post({ room, author, display, body, flags = 0, image = null, handles = [], ambition = [] }) {
+  post({ room, author, display, body, flags = 0, image = null, handles = [], ambition = [], audience = null }) {
     const text = String(body || "").slice(0, 4000);
     // A picture on its own is a message too: a clip with no caption is still something said.
     if (!text.trim() && !image) return { error: "empty message" };
     if (flags & FLAGS.VIOLATION) return { error: "blocked: violation (enforced)" };
     const id = crypto.randomUUID();
     this.sql.exec(
-      "INSERT INTO messages (id, room, author, display, body, created_at, flag) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      id, room, author, display || "Anonymous", text, Date.now(), flags & 63,
+      "INSERT INTO messages (id, room, author, display, body, created_at, flag, audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      id, room, author, display || "Anonymous", text, Date.now(), flags & 63, audience ? JSON.stringify(audience) : null,
     );
     const kept = image ? this.saveThumb(id, image) : false;
     // Ambition: the bits the author sets on their own words before they are posted.
@@ -245,7 +248,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     // `at` and `text` are the two names everything else reads; `body` and `createdAt` are kept for the
     // older callers, so one message has one shape wherever it is shown.
     return { id, room, author, display: display || "Anonymous", body: text, text, thumb: kept,
-             at: Date.now(), createdAt: Date.now(), flags: flags & 63 };
+             at: Date.now(), createdAt: Date.now(), flags: flags & 63, audience };
   }
 
   setAxis(target, voter, axis, on, role, voterBits) {
@@ -289,7 +292,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   // The feed: ALL messages in the window twice over, once in calendar order and once in priority
   // order. Priority orders; it never filters. Only a removed (malicious) message leaves, and only
   // for those who may not see it: administrators and the owner still do, marked.
-  feed(room, { window = 86400, viewer = null, viewerRole = "visitor", limit = 200 } = {}) {
+  feed(room, { window = 86400, viewer = null, viewerHandle = "", viewerRole = "visitor", limit = 200 } = {}) {
     const now = Date.now();
     const rows = this.sql.exec(
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
@@ -309,6 +312,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     let hidden = 0;
     const items = [];
     for (const m of rows) {
+      if (!canSee(m, viewer, viewerHandle, m.audience)) continue;      // a whisper is not for this reader
       const v = views(votes.get(m.id), viewer);
       const a = m.author ? authorOf(m.author) : null;
       const removed = v.removed || Boolean(a && a.enforced.malicious && a.removed);
@@ -316,6 +320,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       const authorScore = a ? a.common.score : 0;
       items.push({
         id: m.id, room: m.room, author: m.author, display: m.display, text: m.body, body: m.body,
+        audience: m.audience ? JSON.parse(m.audience) : null,
         at: m.created_at, flags: m.flag || 0, thumb: thumbs.has(m.id), removed,
         scores: { common: v.common, personal: v.personal, enforced: v.enforced },
         ambition: v.ambition, author_score: authorScore, info: isInfo(v),
@@ -372,7 +377,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     const rows = this.sql.exec(
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
       room, since, Math.min(limit * 4, 500),
-    ).toArray();
+    ).toArray().filter((r) => !r.audience);
     let list = rows.map((m) => ({ ...m, text: m.body, at: m.created_at, flags: m.flag || 0,
       thumb: Boolean(this.sql.exec("SELECT 1 AS y FROM thumb WHERE message_id = ?", m.id).toArray()[0]) }));
     // Two filters and no more: leave everything in, drop the doubtful, or drop the violations.
@@ -549,6 +554,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         const row = this.sql.exec("SELECT mime, bytes FROM thumb WHERE message_id = ?",
           String(body.id || "")).toArray()[0];
         if (!row) return new Response("", { status: 404 });
+        const owner = this.sql.exec("SELECT author, room, audience FROM messages WHERE id = ?", String(body.id || "")).toArray()[0];
+        if (owner && !canSee(owner, body.viewer, body.viewerHandle, owner.audience)) return new Response("", { status: 404 });
         return new Response(row.bytes, { headers: { "content-type": row.mime || "image/png",
           "cache-control": "private, max-age=86400" } });
       }
@@ -670,8 +677,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         const saved = this.post({ room: body.room || "lobby", author: body.author, display: body.display,
           body: body.text || body.body, flags: body.flags || 0,
           image: body.image || null, handles: Array.isArray(body.handles) ? body.handles : [],
-          ambition: Array.isArray(body.ambition) ? body.ambition : [] });
-        if (!saved.error) await this.broadcast({ type: "message", message: saved });
+          ambition: Array.isArray(body.ambition) ? body.ambition : [], audience: body.audience || null });
+        // A whisper never travels over the open socket: the others only learn that something changed.
+        if (!saved.error) await this.broadcast(saved.audience ? { type: "poke" } : { type: "message", message: saved });
         return json(saved, saved.error ? 400 : 200);
       }
       case "/vote": {

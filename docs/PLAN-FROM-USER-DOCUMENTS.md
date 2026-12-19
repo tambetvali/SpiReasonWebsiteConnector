@@ -17,15 +17,25 @@ Order follows the stages of ChatIdea.md §10.8. A feature moves when its value, 
 | One interesting message a day | done (pick of the day, iteration 5) |
 | Ochre `#8F6700` for the "yellow" counters | variable `--ochre` defined; the Neocities button block uses its own colours: apply there when it is next edited |
 
-## Stage B — structured interaction (next)
-1. **Audience policy on the server:** a message has `audience` (public / list of usernames / avoid-list), parsed from
-   `@name&whisper`, `@name&avoid` and carried to the next draft until removed. Enforced in the room, never only hidden in the page.
-   Mentions (notification) stay separate from whispers (visibility).
-2. **Personal channel `<username>/`:** the owner sees what was sent to them, a visitor sees their own correspondence with the owner.
-3. Identity edits (name, username) behind a confirmation code; message edits are a different operation.
-4. Composer: keep draft, caret and focus; recipient tags shown as chips before sending.
-5. Reading position kept by an anchor message; a return-to-latest arrow after half a page.
-6. Left pane (channels and users) collapsible, default open on wide screens and on both Neocities faces; on phones a tab.
+## Stage B — structured interaction
+Done in iteration 9:
+- **Audience policy on the server** (`src/audience.js`, tested): `@name&whisper` (also `@a&whisper @b&whisper`, `@a@b&whisper`),
+  `@name&avoid`, bare `&whisper` in a personal channel `owner/...`. Directives count only at the beginning or end of the text;
+  a plain `@name` stays a mention (notification) and a whisper also notifies its recipients. The room filters the feed, the
+  old history route, the open socket (a whisper is never broadcast, the others receive a "poke") and the picture route.
+  Checked on the real Worker: author and recipient see a whisper, another user and a visitor do not; the avoided user does not
+  see an `&avoid` message.
+- **Composer:** a line says who will see the message before it is sent; leading tags carry over into the next draft until removed.
+- **Identity edits:** changing an existing name or username asks for a three-digit code that must be read and typed.
+- **Return to latest:** an arrow after about half a page upwards, smooth scroll to the end.
+Still to do in Stage B:
+1. Personal channel `<username>/`: owner sees what was sent to them, a visitor sees their own correspondence with the owner
+   (the audience rule for `&whisper` already knows the owner; the channel view and navigation are missing).
+2. Moderator access to whispers only for reported messages, with a record (no report system yet, so admins do not see whispers).
+3. `since` counts still include whispers (numbers only, no text).
+4. Option to disable pasting into the confirmation code; message edits as a separate operation.
+5. Reading position kept by an anchor message when content above changes.
+6. Left pane (channels and users): collapsible, default open on wide screens and both Neocities faces, a tab on phones.
 
 ## Stage C — reusable Connector
 Project names, channels and colours move to `themes/spireason`, `profile/spireason`, `schemas/spireason/*`. Rule: first working

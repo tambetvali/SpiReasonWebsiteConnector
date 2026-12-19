@@ -84,7 +84,7 @@ export function rank(view, authorScore, at, now, picks = 0) {
   const recency = 0.5 / (1 + age / 30);
   const amb = view.ambition;
   const ambition = 0.25 * ((amb.interesting ? 1 : 0) + (amb.trusted ? 1 : 0) + (amb.verified ? 1 : 0)
-    - (amb.boring ? 1 : 0) - (amb.suspected ? 1 : 0) - (amb.malicious ? 1 : 0));
+    - (amb.boring ? 1 : 0) - (amb.suspected ? 1 : 0));          // the last line, set by oneself, is "adult": a label, not a penalty
   return view.common.score + view.personal.score + 0.3 * (authorScore || 0) + ambition + recency
     + Math.min(3, 0.75 * picks);
 }

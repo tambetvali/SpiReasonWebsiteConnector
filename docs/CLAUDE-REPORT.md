@@ -174,3 +174,39 @@ Open `/chat` once with Ctrl+F5, then the Neocities pages with the new snippet. S
   header and the composer. Checked against the real Worker in a browser: header "Anna", box "Anna", still signed in after reload.
 - **Picture.** A file over 256 KB is refused the moment it is chosen; a valid one shows on the picture button at once and is
   saved; the saved picture loads into the button on entry.
+
+
+---
+
+# Iteration 7 — the three heights (from `user/Spireason Website Views.md`)
+
+First alpha reached: the chat is usable; the other tabs of the site are as they were.
+
+## Done
+- **Chat in three heights**, chosen with ▁ ▃ █ in the chat's tab bar and remembered (`laegos.size`):
+  *low* (the last lines only, one column, composer kept), *standard* (about 60 % of the screen), *long* (300 vh, the whole
+  conversation to scroll). The chat tells the page holding the frame (`postMessage {laegos:"size"}`), which sets the frame's
+  height; the updated block is in `NEOCITIES.md` ("Shared login", now also "three heights") and `docs/neocities-snippet.html`.
+  Checked with a parent page and a real frame: 480 → 240 → 2400 px and the choice survives a reload.
+
+## The views document, item by item
+| Item | State |
+| --- | --- |
+| 👤💬 scrolls smoothly so the chat is fully visible at the top | in the Neocities block since the first version (`#chat`, `scroll-margin-top`) |
+| ▾ menu: scroll to chat, go to profile, three numbers | in the block; the three numbers are now *people / maybe robots / bots* (humans = a visitor the page proved to be a person) |
+| badge on the button: unanswered, red within 5 min, yellow after the last view | in the block (counts kept in the browser and on the server) |
+| Chat in three tabs of height | **done now**, see above |
+| Profile button leads to the actualized.org-based profile page | unchanged, as the document says |
+
+## Next
+Decide what "unanswered" means once rooms exist; the badge should count mentions and replies first.
+
+
+---
+
+# Iteration 8 — the layout of the guidelines
+
+See `docs/PLAN-FROM-USER-DOCUMENTS.md` for the table of what the two user documents ask and what is done. Measured in a browser:
+one scroll container; the input line stays visible when scrolled to the top; columns bottom-aligned; on a 390 px screen only
+the AD column shows; the name row is closed until the name is clicked, then holds the current name.
+Obsolete files: none were moved in this step.

@@ -45,6 +45,37 @@
   .msg.is-poster .said .body { font-size: clamp(26px, 4.6vw, 50px); line-height: 1.08; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
   .msg.is-poster .said .thumb { max-height: 168px; max-width: 240px; }
   .msg { contain: layout style; }
+  .sizes { display: inline-flex; gap: 2px; margin-left: 8px; } .sizes button { padding: 1px 8px; font-size: 12px; border-radius: 6px; }
+  .sizes button.on { background: var(--accent); color: #fff; }
+  html.sz-low .pane.two { grid-template-columns: 1fr; } html.sz-low .pane.two section:nth-child(2), html.sz-low .pane h4 { display: none; }
+  html.sz-low #meRow, html.sz-low details.ambition, html.sz-low #say .tools { display: none !important; }
+  html.sz-low .pane .col { max-height: none; }
+  html.sz-long:not(.framed), html.sz-long:not(.framed) body { height: 300vh; overflow: visible; }
+  html.sz-low:not(.framed), html.sz-low:not(.framed) body { height: 240px; }
+  html.sz-long .pane .col { max-height: none; }
+  :root { --ochre: #8F6700; }
+  #scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; overflow-anchor: auto; background: var(--paper); }
+  #log { overflow: visible !important; flex: 0 0 auto !important; margin-top: auto; }
+  .pane.two { align-items: end; }
+  .pane .col { max-height: none !important; overflow: visible !important; }
+  .pane section h4 { position: sticky; top: 30px; z-index: 1; background: var(--paper); margin: 0; padding: 4px 0; }
+  button.showmore { font-size: 11px; padding: 0 10px; border-radius: 999px; margin: 2px 0; }
+  #scroller > #say, #scroller > #signin { display: contents; }
+  #scroller > #say[hidden], #scroller > #signin[hidden] { display: none !important; }
+  .inputrow { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    background: var(--paper); border-top: 1px solid var(--line); }
+  .inputrow textarea, .inputrow #signinForm { flex: 1 1 auto; min-width: 0; } .inputrow #signinForm { display: flex; gap: 6px; }
+  #scroller .tools, #scroller details.ambition, #scroller .signin .hint, #frameNote { padding: 2px 10px; }
+  #meRow { display: none !important; } #meRow.open { display: flex !important; padding: 4px 10px; gap: 6px; flex-wrap: wrap; }
+  #myAvatar, #myNameText { cursor: pointer; }
+  #frameNote .btn { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; margin: 2px 4px 2px 0; text-decoration: none; color: var(--accent); }
+  .here .others { font-size: 11px; border-radius: 999px; padding: 0 8px; } .here .one.anon { opacity: .7; border-style: dashed; }
+  .sc.y, .count-yellow { color: var(--ochre); }
+  @media (max-width: 700px) {
+    html:not(.sz-low) .pane.two { grid-template-columns: 1fr; } .pane.two section:first-child { display: none; }
+    .tools .hint { display: none; }
+  }
+  @media (max-width: 560px) { #rings, #counts, #bits3, .here, .tools .hint { display: none !important; } }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -157,7 +188,7 @@
     const title = own ? "Ambition" : (group === "awards" ? "Awards" : "Reports");
     box.innerHTML = `<b>${title}</b>`;
     for (const k of axes) {
-      const full = AX.find((a) => a[0] === k)[2];
+      const full = own && k === "malicious" ? "Adult (set by you)" : AX.find((a) => a[0] === k)[2];
       const row = document.createElement("div");
       row.className = "prow";
       row.innerHTML = `<span>${full}</span>`;
@@ -261,17 +292,64 @@
   };
 
   // ---- the log: two tabs ---------------------------------------------------------------------------
+  const limits = { time: 40, prio: 40, all: 120 };
+  function scroller() { return $("#scroller") || $("#log"); }
+  // One scroller holds the conversation, the notes and the input line; the input line sticks to the bottom
+  // and everything above it (notes, name row, tools) scrolls away behind it. The two columns share the scroll.
+  function layout() {
+    const log = $("#log");
+    if (!log || $("#scroller")) return;
+    const box = document.createElement("div");
+    box.id = "scroller";
+    log.parentNode.insertBefore(box, log);
+    box.appendChild(log);
+    const say = $("#say"), sign = $("#signin"), me = $("#meRow");
+    const row = document.createElement("div"); row.className = "inputrow";
+    for (const id of ["myAvatar", "myNameText", "body", "sendBtn", "profileLink", "linksLink", "fsBtn"]) { const el = $("#" + id); if (el) row.appendChild(el); }
+    if (say) say.appendChild(row);
+    const row2 = document.createElement("div"); row2.className = "inputrow";
+    const form = $("#signinForm"); if (form && sign) { row2.appendChild(form); sign.appendChild(row2); }
+    if (me) box.appendChild(me);
+    if (say) box.appendChild(say);
+    if (sign) box.appendChild(sign);
+    // The name row opens with a click on your name or picture, and closes when you are done.
+    const toggle = () => { if (identity.user && $("#meRow")) $("#meRow").classList.toggle("open"); };
+    $("#myAvatar").addEventListener("click", toggle); $("#myNameText").addEventListener("click", toggle);
+  }
   function shell() {
+    layout();
     const log = $("#log");
     if (!log || log.querySelector(".tabs")) return;
     log.innerHTML =
-      `<div class="tabs"><button type="button" data-tab="now">Selection</button>` +
-      `<button type="button" data-tab="all">Realtime</button><span class="roleNote"></span></div>` +
-      `<div class="pane two" id="viewNow"><section><h4>Realtime</h4><div class="col" id="colTime"></div></section>` +
-      `<section><h4>Significant, the most at the bottom</h4><div class="col" id="colPrio"></div></section></div>` +
-      `<div class="pane" id="viewAll"><div class="col" id="colAll"></div></div>`;
+      `<div class="tabs"><button type="button" data-tab="now" title="Chronological and selected, side by side">CE / AD</button>` +
+      `<button type="button" data-tab="all" title="Chronological only">BCE</button><span class="roleNote"></span></div>` +
+      `<div class="pane two" id="viewNow"><section><h4>BC</h4><button type="button" class="showmore" data-col="time">Show more</button><div class="col" id="colTime"></div></section>` +
+      `<section><h4>AD</h4><button type="button" class="showmore" data-col="prio">Show more</button><div class="col" id="colPrio"></div></section></div>` +
+      `<div class="pane" id="viewAll"><button type="button" class="showmore" data-col="all">Show more</button><div class="col" id="colAll"></div></div>`;
     for (const b of log.querySelectorAll(".tabs button")) b.onclick = () => { tab = b.dataset.tab; showTab(); repaintLog(true); };
+    for (const b of log.querySelectorAll(".showmore")) b.onclick = () => { limits[b.dataset.col] += 40; repaintLog(false); };
+    // Three heights: low (a line or two), standard (about 60 % of the screen), long (several screens).
+    const sizes = document.createElement("span");
+    sizes.className = "sizes"; sizes.title = "How tall the chat is";
+    sizes.innerHTML = `<button type="button" data-size="low" title="Low: only the last lines">▁</button>` +
+      `<button type="button" data-size="standard" title="Standard: about 60 % of the screen">▃</button>` +
+      `<button type="button" data-size="long" title="Long: several screens, to scroll the whole conversation">█</button>`;
+    log.querySelector(".tabs").insertBefore(sizes, log.querySelector(".roleNote"));
+    for (const b of sizes.querySelectorAll("button")) b.onclick = () => setSize(b.dataset.size);
+    setSize(localStorage.getItem("laegos.size") || "standard", true);
     showTab();
+  }
+  function setSize(mode, quiet) {
+    if (!["low", "standard", "long"].includes(mode)) mode = "standard";
+    const root = document.documentElement;
+    root.classList.remove("sz-low", "sz-standard", "sz-long");
+    root.classList.add("sz-" + mode);
+    root.classList.toggle("framed", window.top !== window);
+    try { localStorage.setItem("laegos.size", mode); } catch { /* private mode */ }
+    for (const b of document.querySelectorAll(".sizes button")) b.classList.toggle("on", b.dataset.size === mode);
+    // The page that holds the frame sets the frame's height (see NEOCITIES.md).
+    if (window.top !== window) try { window.parent.postMessage({ laegos: "size", mode }, "*"); } catch { /* none */ }
+    if (!quiet) repaintLog(true);
   }
   function showTab() {
     const log = $("#log");
@@ -329,24 +407,29 @@
       prev = e.node;
     }
     for (const [id, e] of st) if (!keep.has(id)) { e.node.remove(); st.delete(id); changed = true; }
-    if (!changed) return;
-    col.scrollTop = (stick === "bottom" && near) ? col.scrollHeight : top;
+    return;
   }
 
   window.repaintLog = function (stick) {
     shell();
+    const sc = scroller();
+    const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140;
     const all = merged();
     const note = $("#log .roleNote");
     const roleText = feed.viewerRole && !["visitor", "user"].includes(feed.viewerRole) ? `you are: ${feed.viewerRole}` : "";
     if (note && note.textContent !== roleText) note.textContent = roleText;
-    const force = stick === true;
-    if (tab === "all") { fill($("#colAll"), all, "bottom", "Nothing has been said yet."); if (force) { const c = $("#colAll"); c.scrollTop = c.scrollHeight; } return; }
-    const left = all.slice(-300);                          // everything, in time: no filter
-    const have = new Set(feed.priority.map((m) => m.id));
-    const prio = feed.priority.concat(all.filter((m) => !have.has(m.id))).slice(0, 60);
-    fill($("#colTime"), left, "bottom", "No messages in this window yet. Say something.");
-    fill($("#colPrio"), prio.slice().reverse(), "bottom", "Nothing to prioritise yet.");
-    if (force) for (const id of ["#colTime", "#colPrio"]) { const c = $(id); c.scrollTop = c.scrollHeight; }
+    const more = (col, total) => { const b = document.querySelector(`.showmore[data-col="${col}"]`); if (b) b.hidden = total <= limits[col]; };
+    if (tab === "all") {
+      fill($("#colAll"), all.slice(-limits.all), "bottom", "Nothing has been said yet.");
+      more("all", all.length);
+    } else {
+      const have = new Set(feed.priority.map((m) => m.id));
+      const prio = feed.priority.concat(all.filter((m) => !have.has(m.id)));
+      fill($("#colTime"), all.slice(-limits.time), "bottom", "No messages yet. Say something.");
+      fill($("#colPrio"), prio.slice(0, limits.prio).reverse(), "bottom", "Nothing to prioritise yet.");
+      more("time", all.length); more("prio", prio.length);
+    }
+    if (stick === true || near) sc.scrollTop = sc.scrollHeight;
   };
 
   window.addMessage = function (m) {
@@ -414,7 +497,7 @@
     const d = document.createElement("details");
     d.id = "ambition"; d.className = "ambition";
     d.innerHTML = `<summary title="Set bits on your own message before it is posted">Ambition</summary>` +
-      AX.map(([k, , full]) => `<label><input type="checkbox" value="${k}" /> ${full}</label>`).join("");
+      AX.map(([k, , full]) => `<label><input type="checkbox" value="${k}" /> ${k === "malicious" ? "Adult" : full}</label>`).join("");
     form.prepend(d);
   })();
 
@@ -478,7 +561,7 @@
         $("#myIcon").value = "";
       }
       paintMe();
-      note.textContent = "Saved.";
+      note.textContent = "Saved."; setTimeout(() => { const m = $("#meRow"); if (m) m.classList.remove("open"); }, 700);
       requestPresence();
       requestHistory();
     } catch { note.textContent = "Your connection dropped before the answer came. Try again."; }
@@ -587,9 +670,11 @@
     if (!panel || $("#frameNote")) return;
     const note = document.createElement("p");
     note.className = "hint"; note.id = "frameNote";
-    note.innerHTML = 'This chat sits inside another page. If signing in does not stick: ' +
-      '<a href="#" id="allowCookies">allow it for this frame</a> or <a href="/chat" target="_blank" rel="noopener">open the chat in its own window</a>.';
-    panel.appendChild(note);
+    note.innerHTML = 'This chat sits inside another page. ' +
+      '<a class="btn" href="https://spireason.neocities.org/" target="_blank" rel="noopener">Open Website</a>' +
+      '<a class="btn" href="https://spireason.neocities.org/chat/" target="_blank" rel="noopener">Open Website Full Chat</a>' +
+      (document.requestStorageAccess ? '<a class="btn" href="#" id="allowCookies">Allow sign-in here</a>' : "");
+    note.id = "frameNote"; panel.insertBefore(note, panel.firstChild);
     $("#allowCookies").onclick = async (e) => {
       e.preventDefault();
       try {
@@ -597,7 +682,7 @@
         await identify();
         connect();
         requestHistory();
-      } catch { flash("The browser refused. Open the chat in its own window."); }
+      } catch { flash("This browser refuses it here. Use Open Website Full Chat."); }
     };
     try {
       // Already allowed before (a granted permission): take it without asking.
@@ -631,9 +716,28 @@
     }, 2000);
   })();
   // The count of guesses is named for what it is.
+  let othersOpen = false, lastHere = "";
   const askedRender = window.renderPresence;
-  window.renderPresence = function () {
+  window.renderPresence = function (p) {
     const out = askedRender && askedRender.apply(this, arguments);
+    const here = $("#here");
+    if (here && p) {
+      const online = p.online || [];
+      const named = online.filter((o) => !o.anonymous);
+      const me = identity.user ? (named.find((o) => o.user === identity.user) || { user: identity.user, name: identity.display || "you" }) : null;
+      const rest = named.filter((o) => !me || o.user !== me.user);
+      const anon = online.filter((o) => o.anonymous);
+      const one = (o, cls) => `<span class="one ${cls || ""}">${escapeHtml(o.name || o.display || "user")}</span>`;
+      const html = (me ? one({ name: identity.display && identity.display !== "you" ? identity.display : me.name }, "me") : "") +
+        rest.map((o) => one(o)).join("") +
+        (anon.length ? `<button type="button" class="others">${othersOpen ? "Hide others" : "See others (" + anon.length + ")"}</button>` : "") +
+        (othersOpen ? anon.map((o) => one({ name: (o.name || "Anonymous") + (o.human >= 0.6 ? "" : " · maybe a robot") }, "anon")).join("") : "");
+      if (html !== lastHere) {                                // nothing is redrawn when nothing changed
+        lastHere = html; here.innerHTML = html;
+        const b = here.querySelector(".others"); if (b) b.onclick = () => { othersOpen = !othersOpen; lastHere = ""; window.renderPresence(p); };
+      }
+      here.classList.toggle("on", Boolean(html));
+    }
     for (const s of document.querySelectorAll('#counts [title="guesses"]')) {
       s.title = "maybe robots"; s.textContent = "\u{1F916} " + (s.textContent.match(/\d+/) || ["0"])[0];
     }

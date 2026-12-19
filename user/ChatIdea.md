@@ -243,7 +243,613 @@ Message identity, ownership, access permissions and original publication history
 
 This distinction makes it possible to provide different experiences without creating contradictory versions of reality.
 
-### 10. The larger idea
+***Below: part 10 is by copilot and added based on update to original task with forgot or added details.***
+
+### 10. From a Living Chat to a Federated Information Ecosystem
+
+The next stage of the project introduces an important architectural distinction: the difference between building a chat for SpiReason and building a general communication system of which SpiReason is one particular implementation.
+
+These objectives are compatible, but they should not be confused.
+
+The immediate objective is to make the existing chat functional, comfortable and useful. The longer-term objective is to develop a reusable Website Connector capable of linking independent communities, personal websites, repositories and information services.
+
+The underlying principle is simple:
+
+**A community should be able to preserve its own identity, data and rules while participating in a larger information space.**
+
+This introduces several new dimensions to the original design.
+
+#### 10.1. Metacosmos: A Common Space Without a Common Language
+
+The previous namespace model distinguishes Laegna, SpiReason, Cosmos, Classic and AI.
+
+The addition of Metacosmos makes this structure more systematic.
+
+Laegna and SpiReason represent particular intellectual traditions, concepts and frameworks. Classic represents material developed within conventional scientific, technical and linguistic traditions, including work belonging to the Laegna-SpiReason ecosystem that does not actually depend on Laegna notation.
+
+This distinction is important.
+
+A mathematical or artificial intelligence library can belong to the project without implementing Laegna mathematics. A discussion of ordinary Python libraries can contribute to SpiReason development without requiring participants to learn the Laegna number system.
+
+Conversely, a discussion can use Laegna terminology and structures without requiring those concepts to be translated into conventional terminology before participation becomes legitimate.
+
+The namespaces should therefore represent different intellectual contexts rather than competing claims about truth.
+
+A possible hierarchy is:
+
+- **Metacosmos:** The common aggregation space containing the related intellectual ecosystems.
+  - **Cosmos:** The aggregation space of Laegna and SpiReason.
+    - Laegna
+    - SpiReason
+  - **Classic:** The aggregation space of conventional or Latin-based work.
+    - AI
+    - Other Classic branches
+
+These relationships describe information aggregation, not necessarily physical database structures.
+
+The user may encounter a simplified interface in which Cosmos appears to contain everything, while Metacosmos remains the underlying organizational identity.
+
+This separation between internal structure and visible presentation is valuable. Ordinary users should not have to understand the complete architecture merely to join a conversation.
+
+However, advanced users should be able to inspect the original namespace, message source and relationships between aggregated channels.
+
+A message appearing in several related spaces should preserve one canonical identity rather than becoming several independent copies.
+
+For example, a discussion originally published in Laegna/Mathematics might appear in Cosmos/Mathematics and a corresponding Metacosmos view.
+
+Its author, original channel, publication history and visibility rules remain unchanged.
+
+Aggregation adds ways of encountering information. It does not transfer ownership.
+
+An additional possibility is to describe relationships between intellectual traditions explicitly.
+
+A conventional mathematical explanation and its proposed Laegna representation might be connected as related interpretations without being declared equivalent.
+
+This would allow the system to distinguish:
+
+- Exact correspondence.
+- Mathematical transformation.
+- Approximate analogy.
+- Conceptual relationship.
+- Competing interpretation.
+- Unverified hypothesis.
+
+Such relationships could eventually become useful to AI-assisted discovery and scientific discussion.
+
+The chat would then support not merely conversations about ideas, but structured relationships between different ways of expressing them.
+
+#### 10.2. The Website Connector as a Reusable Architecture
+
+A Website Connector should not require every installation to reproduce the identity of Laegna-SpiReason.
+
+The software should distinguish between its general capabilities and the particular implementation of those capabilities.
+
+A useful conceptual separation is:
+
+- **Core:** Authentication, messages, permissions, persistence, communication protocols and shared functionality.
+- **Themes:** Visual presentation, layouts, templates and styling.
+- **Profiles:** Website identity, navigation, project-specific content and public configuration.
+- **Schemas:** Structured descriptions of channels, storage, relationships and other information models.
+- **User profiles:** Personal identities, preferences and associated resources.
+- **Connectors:** Interfaces between independent installations or services.
+
+For the SpiReason implementation, the proposed organization could include:
+
+- `themes/spireason`
+- `profile/spireason`
+- `schemas/spireason/chat`
+- `schemas/spireason/*`
+- `profile/tambetvali`
+
+These locations are architectural proposals rather than a requirement to restructure the existing repository immediately.
+
+An important design rule follows:
+
+**Project-specific constants should gradually move out of general application logic.**
+
+For example, the software should not need to know that a particular community is named SpiReason in order to authenticate users, distribute messages or enforce visibility permissions.
+
+Those names belong in configuration, structured data or templates.
+
+Likewise, another website should be able to reuse the Connector without inheriting SpiReason branding, channels or administrative assumptions.
+
+This does not imply that every implementation must become identical.
+
+Different installations may:
+
+- Use different themes.
+- Have different channel hierarchies.
+- Enable different moderation policies.
+- Provide different public or private services.
+- Maintain independent user databases.
+- Participate in different connector networks.
+- Refuse external connections altogether.
+
+The purpose of abstraction is to make these differences possible without repeatedly rewriting the same general functionality.
+
+However, abstraction itself has a cost.
+
+The project should not undergo extensive architectural restructuring while its basic chat functionality remains unstable.
+
+A sensible development principle is:
+
+**First establish working behaviour. Then identify what is genuinely reusable. Finally extract those components without unnecessarily changing their behaviour.**
+
+When files are moved or replaced, deployment instructions should include which obsolete files must be deleted.
+
+Otherwise, outdated files may remain active beside their replacements, producing ambiguous behaviour or security problems.
+
+#### 10.3. Connector Rings and Independent Communities
+
+Once multiple Website Connectors exist, their relationships can be described through rings.
+
+A ring is a set of participating installations that agree to exchange some information or services.
+
+This does not require every participant to surrender control to a central administrator.
+
+A ring might provide:
+
+- Shared discovery of public channels.
+- References to discussions hosted elsewhere.
+- Cross-website notifications.
+- Optional identity verification.
+- Moderated resource recommendations.
+- Aggregated public information.
+- Community-specific trust relationships.
+
+Different rings may have different admission and communication policies.
+
+Some might be public. Others might require explicit approval between administrators.
+
+An installation could participate in several rings while retaining its local identity.
+
+Furthermore, participation should not imply universal trust.
+
+A Connector may trust another installation to provide information about its own public channels without trusting that installation to moderate local users.
+
+Similarly, one installation may accept a reference to another website while refusing to import its messages.
+
+This suggests distinguishing at least three relationships:
+
+1. **Discovery:** Recognizing that another resource exists.
+2. **Reference:** Allowing users to link to that resource.
+3. **Integration:** Importing or exchanging structured information under an explicit agreement.
+
+These relationships should be independently configurable.
+
+A particularly important extension is the distinction between identity and location.
+
+A personal or organizational profile may have a public identity that remains meaningful even when its website address changes.
+
+A redirect or discovery mechanism could associate that identity with its current Connector location.
+
+However, redirects must not establish authority merely because a destination claims to represent the original identity.
+
+Identity continuity requires verification, such as a previously authenticated account, signed statement or other independently established authority.
+
+**A Connector should be able to discover another Connector without automatically trusting it.**
+
+This distinction makes federation useful without assuming that the internet is inherently reliable.
+
+#### 10.4. Persistent References and the Preservation of Meaning
+
+A common weakness of internet communication is that links do not necessarily preserve what was originally referenced.
+
+A user may share an article that later changes.
+
+A repository file may be updated.
+
+A website may disappear.
+
+A domain may change ownership.
+
+A malicious participant may initially publish harmless content and replace it after moderation approval.
+
+Consequently, a URL should not be treated as a permanent representation of particular content.
+
+The proposed system should distinguish:
+
+- **Original URI:** The address entered by the user.
+- **Resolved URI:** The destination obtained during retrieval.
+- **Version-specific URI:** A reference to a particular version, when supported.
+- **Content hash:** A cryptographic fingerprint of the retrieved content.
+- **Retrieval timestamp:** When the system observed the content.
+- **Moderation status:** The decision associated with the inspected version.
+- **Resource identity:** An internal identifier connecting observations of the same logical resource.
+
+Additional metadata may include:
+
+- Content type.
+- Content size.
+- Provider.
+- Repository and revision identifiers.
+- Retrieval status.
+- Last successful verification.
+- Redirect history.
+- Moderation model or policy version.
+- Content summary and its source version.
+
+A lightweight record might conceptually contain:
+
+    resource_id
+    original_uri
+    resolved_uri
+    immutable_uri
+    content_hash
+    hash_algorithm
+    retrieved_at
+    moderation_status
+    moderation_policy_version
+    summary_version
+
+Not every provider guarantees immutable references.
+
+Git repositories offer useful version identifiers, especially commit-specific file references, but the continued public availability of repository data cannot be universally guaranteed.
+
+GitHub, GitLab and similar providers may also have different policies concerning deletion, access restrictions and retention.
+
+Ordinary websites may provide even weaker guarantees.
+
+A Neocities-hosted page can be referenced and inspected, but its public URL alone does not guarantee that the content will remain unchanged.
+
+For static hosting, a separate verification service would generally be needed to fetch resources, calculate hashes and maintain moderation records.
+
+A content hash establishes whether the retrieved bytes match a previously recorded version.
+
+It does not establish that the content is true, legal, appropriate or permanently available.
+
+Neither does a timestamp stored by the application independently prove when the remote content was originally created.
+
+These limitations should remain explicit.
+
+The practical objective is not perfect preservation of the internet.
+
+It is to ensure that the chat knows which version it examined and whether a later version differs.
+
+A useful rule is:
+
+**Moderation approval belongs to an observed content version, not automatically to every future version of its URL.**
+
+A previously approved link may retain its visible reference while the system checks whether its destination has changed.
+
+If it has changed, the moderation status of the new version should be evaluated separately.
+
+Until that evaluation succeeds, the system may continue displaying the previously approved summary with an indication that the live destination has changed.
+
+This prevents the original discussion from silently acquiring a different meaning.
+
+The system must also distinguish a hash mismatch from evidence of misconduct.
+
+A document may change for completely legitimate reasons.
+
+Therefore, a mismatch should trigger revalidation, not automatically a negative judgment about the author.
+
+#### 10.5. Moderation Across Links, Profiles and Repositories
+
+Moderation becomes more complicated when the information space extends beyond messages stored by the chat itself.
+
+A message may contain a link to a profile.
+
+The profile may contain a repository link.
+
+The repository may contain documents referencing other resources.
+
+Attempting to inspect every possible destination recursively would be expensive and potentially unbounded.
+
+Instead, the system should use different levels of examination.
+
+**Level 1: Basic link safety**
+
+The system checks for clear technical or policy concerns, such as known malicious destinations or obviously prohibited material.
+
+This examination should be relatively lightweight.
+
+**Level 2: Content-aware moderation**
+
+When content is retrieved, the system examines the version actually obtained and associates its conclusions with that version.
+
+**Level 3: Contextual moderation**
+
+Reported or difficult cases receive more detailed examination, considering the surrounding discussion, the intended audience and the author's explanation.
+
+**Level 4: Human review**
+
+Ambiguous, consequential or appealed decisions may be examined by authorized human moderators.
+
+The system should avoid treating every controversial or potentially sensitive subject as equivalent to harmful conduct.
+
+For example, a discussion of addiction, recovery, sexuality in medical education or historical propaganda can be legitimate without endorsing the behaviour or ideology under examination.
+
+Consequently, topic classification should remain separate from behavioural or policy judgments.
+
+A useful distinction is:
+
+- Sensitive subject.
+- Adult-oriented material.
+- Educational or medical context.
+- Potentially harmful presentation.
+- Explicit policy violation.
+
+These categories can overlap, but they are not interchangeable.
+
+Age-appropriate visibility settings and self-declared content classifications may help participants manage their experience.
+
+However, a user declaring that their profile contains adult-oriented material should not automatically receive permission to publish otherwise prohibited content.
+
+Likewise, removing a profile-level classification should not silently remove classifications attached to existing messages.
+
+Such changes should be validated consistently.
+
+A moderation system should preserve the distinction between:
+
+- Whether a link is displayed.
+- Whether its content is previewed.
+- Whether its content is summarized.
+- Whether users may navigate to it.
+- Whether it is recommended in AD.
+- Whether it is retained for authorized review.
+
+This allows a nuanced response without reducing every decision to absolute acceptance or deletion.
+
+Where a moderation decision affects a user, the system should provide an understandable explanation and an appropriate opportunity to appeal.
+
+#### 10.6. The Composer as Part of the Conversation
+
+The proposed interface changes introduce another architectural principle.
+
+The message composer should not look like an unrelated form attached to the bottom of the website.
+
+It should behave as a natural continuation of the conversation.
+
+A compact composer may display:
+
+- The user's confirmed display name.
+- Their username.
+- Relevant message metadata.
+- Current channel or context.
+- Formatting controls.
+- The editable message.
+- The send operation.
+
+As a message becomes longer, its presentation may adapt.
+
+Text size, icon size, spacing and arrangement can change through CSS classes and styles.
+
+However, the editor should preserve:
+
+- The current text.
+- Cursor position.
+- Text selection.
+- Input focus.
+- Undo history where supported.
+- Draft state.
+- Accessibility and keyboard operation.
+
+Changing the editor's entire HTML structure merely to adjust its appearance should be avoided.
+
+The composer should also preserve intentional communication context.
+
+For example, if the user begins a message with a recipient or visibility directive such as `@username&whisper`, the system may carry that directive into the next draft.
+
+The directive remains active until the user explicitly removes it.
+
+This creates continuity between successive messages.
+
+However, private message context requires special care.
+
+A carried-over whisper should remain visibly identifiable before sending, so that the user understands who will receive the message.
+
+The implementation should parse recipient directives into structured audience data rather than relying exclusively on strings embedded in message text.
+
+Formatting tools should not accidentally alter recipient identities or visibility permissions.
+
+Display names and usernames should become editable only when the user's authenticated identity has been established.
+
+Identity-changing operations should be distinguished from ordinary message editing.
+
+A confirmation step can reduce accidental changes, but a displayed code alone is not equivalent to strong authentication.
+
+For sensitive account changes, appropriate reauthentication or verification may also be necessary.
+
+The general principle is:
+
+**Editing a message, editing a profile and changing an account identity are different operations, even when their controls appear in the same interface.**
+
+#### 10.7. Scrolling, Navigation and Spatial Memory
+
+Conversation interfaces should preserve a reader's position whenever possible.
+
+This is especially important when messages are inserted, updated, removed or reorganized while the user is reading.
+
+If the user is following the newest messages, the interface may remain anchored to the bottom.
+
+If the user has scrolled upwards, incoming messages should not automatically pull the reader away from the current position.
+
+Instead, the interface should preserve a visible message anchor and its approximate position within the viewport.
+
+This is more reliable than preserving only an absolute scroll offset, because message heights may change.
+
+A return-to-latest control should become visible only when the reader has moved sufficiently far from the bottom to make returning inconvenient.
+
+It can then provide smooth navigation back to the newest content.
+
+If the visible anchor disappears, the interface should select an appropriate neighbouring message rather than jumping unpredictably.
+
+The same principle applies to changing panels.
+
+The left navigation pane should be independently collapsible.
+
+On desktop screens, it can remain open by default.
+
+On narrow screens, it can become an expandable navigation tab or drawer.
+
+When a user returns from navigation, the previous chat view should be restored whenever practical.
+
+A user switching between BCE and CE / AD should not unnecessarily lose their place in the conversation.
+
+Controls that remain fixed over messages should have sufficient layout space so that text cannot disappear underneath them.
+
+The composer may also adopt a more flexible position.
+
+Rather than permanently occupying valuable screen space, it could gradually move away during archive reading and reappear when the user approaches or activates the composition area.
+
+However, essential functions should remain available through keyboard and touch interactions.
+
+Hovering may be an additional convenience, but it cannot be the only means of restoring a control.
+
+The objective is not merely attractive movement.
+
+It is **spatial continuity**: the interface should remember what the user was doing and avoid unnecessary interruptions.
+
+#### 10.8. Development Priorities and Architectural Restraint
+
+The newest proposals substantially expand the project, but they should not all become immediate engineering requirements.
+
+On 19 December 2026, the stated priority remains basic chat functionality and visible usability.
+
+In particular, the direct chat page and the embedded chat interface should present consistent default navigation behaviour.
+
+The left pane should be available by default while remaining collapsible for mobile and other constrained layouts.
+
+These immediate problems deserve attention before broad federation, sophisticated moderation or major repository restructuring.
+
+A practical sequence would be:
+
+**Stage A: Reliable local conversation**
+
+- Correct the default navigation layout.
+- Preserve predictable scrolling.
+- Improve the composer.
+- Stabilize identity and message permissions.
+- Ensure that direct and embedded modes behave consistently.
+
+**Stage B: Structured interaction**
+
+- Persist intentional recipient directives.
+- Improve profile editing and confirmation.
+- Preserve reading positions.
+- Support responsive navigation.
+- Establish consistent channel aggregation.
+
+**Stage C: Reusable Connector boundaries**
+
+- Identify project-specific constants.
+- Separate themes, profiles and schemas.
+- Extract reusable functionality incrementally.
+- Document migrations and obsolete files.
+- Verify that refactoring preserves existing behaviour.
+
+**Stage D: Verifiable external references**
+
+- Record original resource addresses.
+- Retrieve and hash supported content.
+- Preserve version-specific references where possible.
+- Associate moderation decisions with inspected versions.
+- Revalidate changed resources.
+
+**Stage E: Connector rings**
+
+- Introduce discovery of independent installations.
+- Establish explicit connection permissions.
+- Define shared resource references.
+- Support limited cross-instance communication.
+- Evaluate trust and moderation boundaries.
+
+**Stage F: Intelligent information ecosystems**
+
+- Develop cross-instance AD discovery.
+- Support source-aware summaries.
+- Connect related interpretations and discussions.
+- Improve contextual moderation.
+- Provide historical and version-aware navigation.
+
+These stages should not be interpreted as rigid deadlines.
+
+Their purpose is to preserve a reversible path from a working chat to a more general information system.
+
+A feature should move forward when its practical value, implementation confidence and architectural dependencies justify the investment.
+
+The system should also preserve the possibility of remaining small.
+
+A personal website should not need a complex federation infrastructure merely to provide a useful conversation space.
+
+Likewise, an independent organization should not need to join the SpiReason network to benefit from a reusable Connector.
+
+### 10.9. The Deeper Principle: Local Freedom, Shared Verifiability
+
+The combined design suggests a broader interpretation of the project.
+
+A living information space requires several kinds of freedom.
+
+People need the freedom to communicate.
+
+Communities need the freedom to organize.
+
+Authors need the freedom to revise their work.
+
+Readers need the freedom to examine older versions.
+
+Administrators need the ability to enforce legitimate boundaries.
+
+Independent installations need the freedom to participate without losing their identities.
+
+These freedoms can conflict.
+
+An author may want to replace a document, while an earlier discussion depends on its previous meaning.
+
+A community may want to recommend another community without accepting its moderation policies.
+
+A reader may want personalized discovery without losing access to the historical conversation.
+
+A moderator may need to restrict a dangerous link without suppressing legitimate discussion of its subject.
+
+The architecture should therefore preserve separate dimensions of control rather than attempting to solve all these problems through one universal reputation score or authority.
+
+Three principles become especially important:
+
+1. **Local control:** Each participant or installation retains authority over its own legitimate resources and presentation.
+2. **Shared references:** Information exchanged between installations retains identifiable origins and, where possible, verifiable versions.
+3. **Independent interpretation:** Different communities and individuals may interpret, recommend or filter the same information differently without rewriting its provenance.
+
+This creates an interesting relationship with the earlier BC and AD distinction.
+
+BC preserves the historical record.
+
+AD provides a personalized interpretation of what deserves renewed attention.
+
+Versioned references preserve what external information was actually examined.
+
+Connector rings expand the possible sources of discovery.
+
+Metacosmos provides a common organizational space without requiring a single intellectual language.
+
+Together, these mechanisms suggest a communication system in which local autonomy and shared knowledge can develop alongside one another.
+
+There is an important limit: a cryptographic fingerprint cannot prove truth, and a moderation judgment cannot replace independent reasoning.
+
+Yet these tools can help people understand what was examined, which interpretation was applied and what has subsequently changed.
+
+The objective is not to eliminate uncertainty.
+
+It is to make uncertainty more navigable.
+
+**The wider opportunity is to create a community of information spaces rather than a single enormous community that tries to own all information.**
+
+A coffee shop can remain a coffee shop.
+
+A scientific library can remain a scientific library.
+
+A personal website can remain a personal website.
+
+An independent organization can operate its own Connector.
+
+And when these places choose to communicate, their relationships can be explicit, reversible, understandable and useful.
+
+The long-term value of the Website Connector is therefore not measured only by the number of messages it carries.
+
+It is measured by how effectively it allows independent people, communities and systems to exchange meaning without unnecessarily sacrificing their freedom, identity or history.
+
+### 11. The larger idea
 
 Ultimately, this project explores a different relationship between communication and information.
 
@@ -457,3 +1063,96 @@ Pure yellow (`#FFFF00`) is nearly invisible on a white background (`#FFFFFF`), y
 * **Reserve brighter yellows for large text:** For large text (`18pt+` regular or `14pt+` bold), WCAG requires a lower **3.0:1** contrast ratio. In these cases, brighter shades like **Goldenrod (`#DAA520`)** or **Mustard (`#C9A227`)** remain readable.
 * **Invert the pairing for vibrant yellow:** If your brand or design requires true bright yellow (`#FFFF00` or `#FFD700`), use it as a **background fill or highlight** paired with black (`#000000`) text—this delivers a crisp **19.55:1** contrast ratio.
 * **Verify custom shades:** You can test any custom foreground and background pairing using the [WebAIM Contrast Checker](https://webaim.org).
+
+---
+
+Google AI appendix 2:
+
+# Content-Addressable Moderation: Preventing Link Swapping on GitHub, GitLab, and the Open Web
+
+## The Core Problem
+
+When moderating a chatroom or community platform, allowing users to share external links creates a classic **Time-of-Check to Time-of-Use (TOCTOU)** vulnerability. A user can post a harmless image, get it approved by a moderator or automated scanner, and later replace the underlying file at that exact same URL with adult content, malware, or threats.
+
+To prevent this without hosting every file yourself, your moderation database needs to act as an immutable ledger—storing a **cryptographic hash**, a **permanent URI**, a **timestamp**, and structural metadata. 
+
+The central question is: **Can we rely on platforms like GitHub, GitLab, Neocities, or the general web to guarantee that a link either permanently serves the exact moderated file or fails completely (404), even against a malicious user or service disruption?**
+
+---
+
+## 1. Git Platforms: GitHub & GitLab
+
+Both GitHub and GitLab are built on Git, which is a **content-addressable filesystem**. Every file (blob) and repository snapshot (commit) is mathematically bound to a cryptographic hash of its exact contents.
+
+### How Immutability Works Here
+If a user shares a link containing a branch name (`main`) or a version tag (`v1.0`), the link is mutable. A malicious user can delete the repository, recreate it with the exact same username and repository name, push inappropriate content, and recreate the `v1.0` tag.
+
+However, if your system resolves and locks links to the **full 40-character commit SHA** (or 64-character SHA-256 in newer Git setups), swapping becomes mathematically impossible:
+
+* **GitHub Raw Permalink:** `https://githubusercontent.com<user>/<repo>/<40-char-commit-sha>/<path>`
+* **GitLab Raw Permalink:** `https://gitlab.com<user>/<repo>/-/raw/<40-char-commit-sha>/<path>`
+
+If the user alters even a single pixel of an image or a single byte of text, Git generates an entirely different commit hash. Even if they delete their account and rebuild the repository from scratch, the old commit-SHA URL cannot be hijacked; it will simply return a `404 Not Found`.
+
+### Git-Specific Edge Cases to Block
+Even on GitHub and GitLab, a malicious user can exploit specific features if your parser is too permissive:
+1. **Symlinks and Submodules:** A commit can contain a symbolic link pointing to an external resource or a mutable branch. Your moderation check must inspect the API metadata (`type == "file"`) and reject symlinks or submodules.
+2. **Release Assets & Snippets/Gists:** GitHub Releases (`/releases/download/v1.0/file.png`) and GitLab Package Registries are tied to mutable tags, not commit trees. Do not allow them unless you verify and proxy the file yourself.
+3. **SHA-1 Theoretical Collisions:** Git still widely uses SHA-1, which has known collision vulnerabilities (the *SHAttered* attack). While difficult to weaponize casually, your database should independently compute and store a **SHA-256** hash of the file bytes upon initial moderation.
+
+---
+
+## 2. Static Hosts & The Open Web: Neocities and Standard URLs
+
+Unlike Git repositories, static web hosts (like **Neocities**, GitHub Pages, Vercel, or personal VPS servers) and the general internet are **location-addressable**, not content-addressable.
+
+### Why Neocities and Standard URLs Cannot Guarantee Immutability
+On Neocities (`https://neocities.org`), the URL points to a file path on a server, not a cryptographic hash of the file's contents. 
+* A user can upload a safe image, wait for your chatroom to approve it, and immediately overwrite `art.png` via the Neocities dashboard or API.
+* On the general internet, a domain owner can alter HTTP headers, use geo-fencing (showing a safe image to your moderation bot's IP address and explicit content to regular chat users), or let a domain expire so an attacker can buy it.
+
+### How Much Can Be Achieved on the Open Web?
+You **cannot** achieve zero-trust link immutability on Neocities or standard HTTP servers using only a URL. To support general web links safely, you must use one of two workarounds:
+
+1. **Client-Side Subresource Integrity (SRI) / Custom Viewer:** Instead of letting the user's browser load the raw URL directly, your chat client fetches the file in the background, hashes the downloaded bytes (`SHA-256`), and compares it against the approved hash in your database before rendering it. If the hashes do not match, the client blocks the image and flags the link as tampered.
+2. **Media Proxying / Caching:** When a link is approved, your server downloads a copy, hashes it, and serves it from your own CDN. This guarantees chat history never breaks (preventing link rot) and prevents swaps, though it shifts hosting and bandwidth costs onto you.
+
+---
+
+## 3. Comparison of Platforms for Moderation Systems
+
+| Platform / Medium | Addressing Model | Swapping Possible? | Link Rot / Disruption Behavior | Moderation Verdict |
+| :--- | :--- | :--- | :--- | :--- |
+| **GitHub / GitLab** *(Commit SHA URLs)* | Content-Addressable | **No** (if symlinks/tags are blocked) | Returns `404` if deleted; immune to repo recreation | **High Trust.** Safe to link directly once converted to commit SHA. |
+| **IPFS / Arweave** *(Decentralized Web)* | Content-Addressable (CID) | **No** (URI *is* the cryptographic hash) | Fails to resolve if unpinned (IPFS) or persists permanently (Arweave) | **Highest Trust.** Mathematically impossible to swap content. |
+| **Neocities / Static Hosts** | Location-Addressable | **Yes** (trivial overwrite via dashboard/API) | Returns `404` or serves new overwritten file | **Low Trust.** Requires client-side hash checking or server proxying. |
+| **General Internet** *(CDNs, Personal Sites)* | Location-Addressable | **Yes** (server-side cloaking, IP spoofing, domain expiry) | Unpredictable; prone to link rot and hijacking | **Untrusted.** Must be proxied or strictly sandboxed. |
+
+---
+
+## 4. Recommended Moderation Database Schema
+
+To ensure your chatroom remains safe, auditable, and resilient against broken summaries or malicious edits, store the following fields for every approved external resource:
+
+* **`original_uri`**: The raw link submitted by the user (for audit trails).
+* **`canonical_uri`**: The locked, immutable URI (e.g., rewritten to use the 40-char commit SHA on GitHub/GitLab).
+* **`content_sha256`**: The SHA-256 hash of the actual raw file bytes, computed by your moderation worker at the time of inspection.
+* **`git_tree_or_blob_sha`** *(Optional)*: The platform-specific Git object ID for fast API re-verification without re-downloading large files.
+* **`mime_type` & `byte_size`**: Prevents polyglot file attacks (e.g., a file disguised as both a valid PNG and an executable script).
+* **`moderated_at`**: ISO-8601 UTC timestamp of when the content was scanned and approved.
+* **`cached_summary` / `alt_text`**: An AI- or human-generated text description saved at moderation time. If the upstream user deletes their repository later and the link returns `404`, your chatroom's historical summaries and context remain intact rather than failing.
+
+---
+
+## 5. Trust, Legal Compliance, and Platform Disruption
+
+### What Happens During Service Disruption?
+If GitHub or GitLab experiences an outage, or if a user deletes their account, a commit-SHA link will fail cleanly (`404` or `503`). Because you stored `cached_summary` and `content_sha256` in your database at the time of posting, your chatroom logs and automated summaries will **not** break or hallucinate—they simply degrade gracefully to showing the archived text summary alongside a "Source Unavailable" badge.
+
+### Trusting GitHub/GitLab Legal Policies vs. State-Level Actors
+Assuming you trust GitHub (Microsoft) and GitLab's corporate governance—meaning they will not silently alter user files behind a commit SHA unless compelled by law—how does legal intervention affect your hashes?
+
+1. **Standard Legal Takedowns (DMCA, CSAM, Court Orders):** When GitHub or GitLab receives a valid legal takedown notice, they do **not** silently replace the file with something else. Instead, they disable access to the repository, block the specific commit/blob, or purge it from their servers. Your link will return a `404` or `451 Unavailable For Legal Reasons`, and your stored hash will simply cease to resolve.
+2. **State-Level / Infrastructure Interference:** Could a government or rogue entity serve different content at a GitHub commit URL without breaking your hash? 
+   * **Cryptographic Reality:** Even a nation-state cannot alter a file on GitHub and make it match your stored `SHA-256` hash. To serve altered content to your users, an adversary would have to intercept traffic via BGP hijacking or compromised TLS certificates—which your client-side `SHA-256` check would immediately catch and block.
+   * **The Only Exception:** The only scenario where a hash check passes on malicious content is if the content was **already** malicious at the exact moment of moderation (e.g., an encrypted payload or steganography hidden inside an approved image) and you trusted the upstream source without scanning the raw bytes yourself.

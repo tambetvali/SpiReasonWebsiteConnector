@@ -2,6 +2,14 @@ My manually entered explanation for aim of this repo (AI do not remove this rema
 
 - https://github.com/tambetvali/SpiReasonWebsiteConnector/blob/main/MANUAL.md
 
+You can open the various channels:
+- https://spireasonwebsiteconnector.tambetvali.workers.dev/ - general chatroom.
+- https://spireasonwebsiteconnector.tambetvali.workers.dev/chat?room=c-laegna - laegna-specific chat.
+- https://spireasonwebsiteconnector.tambetvali.workers.dev/chat?room=c-links - share links with others.
+- https://spireasonwebsiteconnector.tambetvali.workers.dev/chat?room=c-help - get help and help others.
+
+Currently, every time it opens new window with chat and you have to log-in again - it's waiting fix and is in AI list with other things. Well but each time you get new chat :) ***TODO: remove when fixed.***
+
 # LaeGOS Connector — one Worker, four faces
 
 Two MCP surfaces (`/mcp/view`, `/mcp/edit`), the profile webpage and the iframe chat, in

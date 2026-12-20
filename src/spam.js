@@ -182,9 +182,11 @@ export class SpamGate extends DurableObject {
 
   async apply(author, verdict, text) {
     const path = verdict.enforced ? "https://registry/gate" : "https://registry/report";
+    // A local rule gives a kind without a list of reasons: the missing list made this throw, and the message went unjudged.
+    const why = (Array.isArray(verdict.reasons) && verdict.reasons.length ? verdict.reasons : [verdict.rule || verdict.kind || "rule"]).join(",");
     const payload = verdict.enforced
-      ? { target: author, kind: verdict.kind, reason: `${verdict.reasons.join(",")} | ${text.slice(0, 120)}` }
-      : { target: author, kind: verdict.kind, source: "gate", reason: verdict.reasons.join(",") };
+      ? { target: author, kind: verdict.kind, reason: `${why} | ${String(text || "").slice(0, 120)}` }
+      : { target: author, kind: verdict.kind, source: "gate", reason: why };
     await this.registry().fetch(path, { method: "POST", body: JSON.stringify(payload) });
   }
 }

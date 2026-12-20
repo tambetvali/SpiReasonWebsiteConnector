@@ -218,3 +218,22 @@ Obsolete files: none were moved in this step.
 
 See `docs/PLAN-FROM-USER-DOCUMENTS.md`, Stage B. New files: `src/audience.js`, `tests/audience.test.js` (77 tests in all).
 The `messages` table gains a nullable `audience` column (added on start, old rows stay public). No files to delete.
+
+
+---
+
+# Iteration 10 — rooms
+
+- **Rooms.** `lobby` always exists. A plain name (`chess`) is an *open* room: anyone signed in creates it and sets its topic.
+  `username/name` belongs to that user, which needs a username and must be the caller's own: only the owner (or an
+  administrator) sets its topic or removes it; removing deletes its messages and pictures. Posting to a room that does not exist
+  is refused. Routes `/api/rooms`, `/api/room/create|topic|delete`; table `room` in the room object. Checked on the real Worker
+  with two users: prefix not yours → 403, topic of someone's room → 403, delete by a non-owner → 403, owner deletes → ok.
+- **Room menu** in the tab bar, a topic line, *Edit topic*, *Remove room*, *Copy link* (`/chat?room=name`, linkable); switching
+  keeps the page, closes and reopens the socket and clears the lists. A private chat is a room whose messages carry
+  `&whisper`; invitations by username and a screen of one's own rooms come with the left pane (Stage B, item 6).
+- The numbers behind the 👤💬 button no longer count whispers.
+- **Bug found while testing (old):** the spam gate threw whenever a local rule fired (`verdict.reasons` undefined in
+  `src/spam.js apply()`), so those messages were never judged or flagged. Fixed.
+- Still open: moderation access to whispers only for reported messages; AI-kept room wiki; the metabot closing threatening
+  private chats; the left pane.

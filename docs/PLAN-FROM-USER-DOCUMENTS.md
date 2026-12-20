@@ -29,10 +29,9 @@ Done in iteration 9:
 - **Identity edits:** changing an existing name or username asks for a three-digit code that must be read and typed.
 - **Return to latest:** an arrow after about half a page upwards, smooth scroll to the end.
 Still to do in Stage B:
-1. Personal channel `<username>/`: owner sees what was sent to them, a visitor sees their own correspondence with the owner
-   (the audience rule for `&whisper` already knows the owner; the channel view and navigation are missing).
+1. Personal channel `<username>/`: rooms `username/name` exist (iteration 10); the owner-sees-everything view of correspondence
+   in the bare channel `username` is still missing.
 2. Moderator access to whispers only for reported messages, with a record (no report system yet, so admins do not see whispers).
-3. `since` counts still include whispers (numbers only, no text).
 4. Option to disable pasting into the confirmation code; message edits as a separate operation.
 5. Reading position kept by an anchor message when content above changes.
 6. Left pane (channels and users): collapsible, default open on wide screens and both Neocities faces, a tab on phones.

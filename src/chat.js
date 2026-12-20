@@ -57,6 +57,9 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       PRIMARY KEY (target, voter, axis))`);
     // One pick of the day per reader: the one message they call interesting today. Picking another moves it.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS daypick (voter TEXT, day TEXT, target TEXT, at INTEGER, PRIMARY KEY (voter, day))`);
+    // Rooms: "lobby" always exists. "name" is an open room (anyone sets its topic); "handle/name" belongs to that user,
+    // who alone (or a moderator) sets its topic and removes it.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room (name TEXT PRIMARY KEY, owner_id TEXT, owner TEXT, topic TEXT, created_at INTEGER)`);
     // Roles given by the owner or by power users; the owner and the e-mail list live in the environment.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS role (user_id TEXT PRIMARY KEY, role TEXT, by TEXT, at INTEGER)`);
     try { this.sql.exec("ALTER TABLE presence ADD COLUMN human INTEGER DEFAULT 0"); } catch { /* there */ }
@@ -230,6 +233,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   }
 
   post({ room, author, display, body, flags = 0, image = null, handles = [], ambition = [], audience = null }) {
+    if (room !== "lobby" && !this.sql.exec("SELECT 1 FROM room WHERE name = ?", String(room)).toArray()[0]) return { error: "no such room" };
     const text = String(body || "").slice(0, 4000);
     // A picture on its own is a message too: a clip with no caption is still something said.
     if (!text.trim() && !image) return { error: "empty message" };
@@ -561,6 +565,38 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       }
       case "/mentions": return json(this.notifications(body.handle));
       case "/feed": return json(this.feed(body.room || "lobby", body));
+      case "/room/list": return json([{ name: "lobby", owner: null, topic: "" },
+        ...this.sql.exec("SELECT name, owner, topic FROM room ORDER BY created_at DESC LIMIT 200").toArray()]);
+      case "/room/create": {
+        const name = String(body.name || "").toLowerCase().trim();
+        const owned = name.includes("/");
+        if (!/^[a-z0-9-]{2,24}\/[a-z0-9-]{1,32}$/.test(name) && !/^[a-z0-9-]{2,32}$/.test(name)) return json({ error: "Room names: letters, digits and dashes; your own rooms are username/name." }, 400);
+        if (name === "lobby") return json({ error: "That room exists." }, 409);
+        if (owned && (!body.handle || name.split("/")[0] !== String(body.handle).toLowerCase())) return json({ error: "A room with a username prefix needs that username, and it must be yours." }, 403);
+        if (this.sql.exec("SELECT 1 FROM room WHERE name = ?", name).toArray()[0]) return json({ error: "That room exists." }, 409);
+        this.sql.exec("INSERT INTO room (name, owner_id, owner, topic, created_at) VALUES (?, ?, ?, ?, ?)",
+          name, owned ? String(body.userId || "") : null, owned ? name.split("/")[0] : null, String(body.topic || "").slice(0, 200), Date.now());
+        return json({ ok: true, name });
+      }
+      case "/room/topic": {
+        const name = String(body.name || "");
+        const row = this.sql.exec("SELECT owner_id FROM room WHERE name = ?", name).toArray()[0];
+        if (name === "lobby" || !row) return json({ error: "That room has no topic of its own." }, 404);
+        if (row.owner_id && row.owner_id !== body.userId && !body.canModerate) return json({ error: "Only the owner sets the topic of this room." }, 403);
+        this.sql.exec("UPDATE room SET topic = ? WHERE name = ?", String(body.topic || "").slice(0, 200), name);
+        return json({ ok: true });
+      }
+      case "/room/delete": {
+        const name = String(body.name || "");
+        const row = this.sql.exec("SELECT owner_id FROM room WHERE name = ?", name).toArray()[0];
+        if (!row) return json({ error: "No such room." }, 404);
+        if (!(row.owner_id && row.owner_id === body.userId) && !body.canModerate) return json({ error: "Only the owner removes this room." }, 403);
+        this.sql.exec("DELETE FROM thumb WHERE message_id IN (SELECT id FROM messages WHERE room = ?)", name);
+        this.sql.exec("DELETE FROM messages WHERE room = ?", name);
+        this.sql.exec("DELETE FROM room WHERE name = ?", name);
+        await this.broadcast({ type: "poke" });
+        return json({ ok: true });
+      }
       case "/pick": return json(this.setPick(body.voter, body.target, body.on !== false));
       case "/axis": return json(this.setAxis(body.target, body.voter, body.axis, body.on !== false, body.role || "user", body.voterBits || 0));
       case "/role/of": {
@@ -601,7 +637,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         const since = Number(body.lastSeen || 0);
         const mine = Number(body.lastMine || 0);
         const one = (after) => Number((this.sql.exec(
-          "SELECT COUNT(*) AS n FROM messages WHERE room = ? AND created_at > ?", room, after).toArray()[0] || {}).n || 0);
+          "SELECT COUNT(*) AS n FROM messages WHERE room = ? AND created_at > ? AND audience IS NULL", room, after).toArray()[0] || {}).n || 0);
         const lastMessage = Number((this.sql.exec(
           "SELECT MAX(created_at) AS t FROM messages WHERE room = ?", room).toArray()[0] || {}).t || 0);
         const lastMine = Number((this.sql.exec(

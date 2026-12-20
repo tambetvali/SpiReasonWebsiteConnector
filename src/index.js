@@ -417,6 +417,20 @@ const app = {
             nameCache.delete(session.id);
             return json({ ok: true, handle: want });
           }
+          case "/api/rooms": return json(await chatApi(env, "/room/list", {}));
+          case "/api/room/create": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const res = await chatApiRaw(env, "/room/create", { name: body.name, topic: body.topic, userId: session.id, handle: await handleOf(env, session) });
+            return json(await res.json().catch(() => ({ error: "not created" })), res.status);
+          }
+          case "/api/room/topic":
+          case "/api/room/delete": {
+            if (!session) return json({ error: "sign in first" }, 401);
+            const role = await roleOf(env, session);
+            const res = await chatApiRaw(env, path === "/api/room/topic" ? "/room/topic" : "/room/delete",
+              { name: body.name, topic: body.topic, userId: session.id, canModerate: role === "admin" || role === "owner" });
+            return json(await res.json().catch(() => ({ error: "not done" })), res.status);
+          }
           case "/api/chat/pick": {
             if (!session) return json({ error: "sign in first" }, 401);
             const out = await chatApi(env, "/pick", { voter: session.id, target: body.target, on: body.on !== false });

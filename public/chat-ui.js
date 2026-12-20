@@ -80,6 +80,9 @@
   #audPreview { padding: 2px 10px; font-size: 12px; color: var(--ochre); } #audPreview:empty { display: none; }
   #toLatest { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 5; border-radius: 999px; padding: 4px 14px;
     box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  #roomSel { font-size: 12px; max-width: 150px; margin-left: 6px; }
+  #roomBar { padding: 2px 10px; font-size: 12px; min-height: 0; } #roomBar:empty { display: none; } #roomBar .topic { color: var(--muted); margin-right: 6px; }
+  #roomBar button { font-size: 11px; padding: 0 8px; border-radius: 999px; } #roomBar input { font-size: 12px; min-width: 200px; }
   .pane[hidden] { display: none !important; }
   .pane.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 6px; }
   .pane section h4 { margin: 4px 0; font-size: 12px; opacity: .7; font-weight: 600; }
@@ -354,7 +357,76 @@
     log.querySelector(".tabs").insertBefore(sizes, log.querySelector(".roleNote"));
     for (const b of sizes.querySelectorAll("button")) b.onclick = () => setSize(b.dataset.size);
     setSize(localStorage.getItem("laegos.size") || "standard", true);
+    // Rooms: a menu in the tab bar, a line under it with the topic and what you may do with this room.
+    const sel = document.createElement("select"); sel.id = "roomSel"; sel.title = "Rooms";
+    log.querySelector(".tabs").insertBefore(sel, log.querySelector(".sizes"));
+    sel.onchange = () => { if (sel.value === "__new") { showNewRoom(); paintRooms(); } else switchRoom(sel.value); };
+    const bar = document.createElement("div"); bar.id = "roomBar";
+    log.querySelector(".tabs").after(bar);
+    paintRooms(); refreshRooms();
     showTab();
+  }
+  // ---- rooms ---------------------------------------------------------------------------------------
+  let rooms = [{ name: "lobby", topic: "" }], roomMode = "", roomsAt = 0;
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  async function refreshRooms() {
+    try { const list = await (await post("/api/rooms")).json(); if (Array.isArray(list)) { rooms = list; paintRooms(); } } catch { /* later */ }
+    roomsAt = Date.now();
+  }
+  function switchRoom(name) {
+    try { localStorage.setItem("laegos_room", name); } catch { /* private mode */ }
+    try { history.replaceState(null, "", location.pathname + "?room=" + encodeURIComponent(name)); } catch { /* none */ }   // the room is linkable
+    feed = { recent: [], priority: [], hidden: 0, viewerRole: feed.viewerRole };
+    extra.clear(); allMessages = []; limits.time = limits.prio = 40; limits.all = 120;
+    try { if (ws) ws.close(); } catch { /* closed */ }
+    ws = null; connect();
+    roomMode = ""; paintRooms(); repaintLog(true); refreshFeed(true);
+  }
+  function showNewRoom() { roomMode = "new"; }
+  function paintRooms() {
+    const sel = $("#roomSel"), bar = $("#roomBar");
+    if (!sel || !bar) return;
+    const cur = currentRoom();
+    const opts = rooms.map((r) => `<option value="${escapeHtml(r.name)}"${r.name === cur ? " selected" : ""}>${r.name === "lobby" ? "Lobby" : escapeHtml(r.name)}</option>`).join("") +
+      (rooms.some((r) => r.name === cur) ? "" : `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>`) + `<option value="__new">+ New room…</option>`;
+    if (sel.innerHTML !== opts) sel.innerHTML = opts;
+    const room = rooms.find((r) => r.name === cur) || { name: cur, topic: "" };
+    let html;
+    if (roomMode === "new") {
+      html = `<input id="newRoom" maxlength="57" placeholder="name, or username/name for your own room" /> <button type="button" id="newRoomGo">Create</button> <button type="button" id="roomCancel">Cancel</button> <span id="roomNote"></span>`;
+    } else if (roomMode === "topic") {
+      html = `<input id="topicIn" maxlength="200" value="${escapeHtml(room.topic || "")}" /> <button type="button" id="topicSave">Save topic</button> <button type="button" id="roomCancel">Cancel</button> <span id="roomNote"></span>`;
+    } else {
+      html = (room.topic ? `<span class="topic">${escapeHtml(room.topic)}</span> ` : "") +
+        (identity.user && cur !== "lobby" ? `<button type="button" id="topicEdit">Edit topic</button> <button type="button" id="roomDel">Remove room</button> ` : "") +
+        (cur !== "lobby" ? `<button type="button" id="roomLink">Copy link</button>` : "");
+    }
+    if (bar.dataset.html !== html) {
+      bar.dataset.html = html; bar.innerHTML = html;
+      const on = (id, f) => { const e = $("#" + id); if (e) e.onclick = f; };
+      const say = (t) => { const n = $("#roomNote"); if (n) n.textContent = t; };
+      on("roomCancel", () => { roomMode = ""; paintRooms(); });
+      on("topicEdit", () => { roomMode = "topic"; paintRooms(); });
+      on("roomLink", () => { navigator.clipboard && navigator.clipboard.writeText(location.origin + "/chat?room=" + encodeURIComponent(cur)).then(() => flash("Link copied.")).catch(() => flash(location.origin + "/chat?room=" + cur)); });
+      on("newRoomGo", async () => {
+        if (!identity.user) { say("Sign in first."); return; }
+        const name = $("#newRoom").value.trim().toLowerCase();
+        const res = await post("/api/room/create", { name }); const d = await res.json().catch(() => ({}));
+        if (!res.ok) { say(d.error || "Not created."); return; }
+        await refreshRooms(); switchRoom(name);
+      });
+      on("topicSave", async () => {
+        const res = await post("/api/room/topic", { name: cur, topic: $("#topicIn").value }); const d = await res.json().catch(() => ({}));
+        if (!res.ok) { say(d.error || "Not saved."); return; }
+        roomMode = ""; await refreshRooms(); bar.dataset.html = ""; paintRooms();
+      });
+      on("roomDel", async () => {
+        if (!confirm("Remove this room and everything said in it?")) return;
+        const res = await post("/api/room/delete", { name: cur }); const d = await res.json().catch(() => ({}));
+        if (!res.ok) { flash(d.error || "Not removed."); return; }
+        await refreshRooms(); switchRoom("lobby");
+      });
+    }
   }
   function setSize(mode, quiet) {
     if (!["low", "standard", "long"].includes(mode)) mode = "standard";
@@ -815,7 +887,7 @@
   window.requestPresence = function () { refreshFeed(false); return askedPresence && askedPresence.apply(this, arguments); };
   repaintLog(true);
   refreshFeed(true);
-  setInterval(() => { paintControls(); refreshFeed(false); }, 4000);
+  setInterval(() => { paintControls(); refreshFeed(false); if (Date.now() - roomsAt > 30000) refreshRooms(); }, 4000);
   paintControls();
   window.addEventListener("focus", () => refreshFeed(true));
 })();

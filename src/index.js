@@ -4,6 +4,7 @@
 import { Registry } from "./registry.js";
 import { ChatRoom } from "./chat.js";
 import { parseAudience, audienceOf } from "./audience.js";
+import { OFFICIAL, RESERVED, isReserved, normalizeRoom, validRoomName } from "./rooms.js";
 import { SpamGate } from "./spam.js";
 import { handleMcp, pluginPage } from "./mcp.js";
 
@@ -124,12 +125,38 @@ async function claimHandle(env, id, wanted, force) {
   if (user && user.handle && !force) return user.handle;
   const base = String(wanted || String(id).split("@")[0] || "user").toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "user";
+  if (isReserved(base)) return (user && user.handle) || `${base}-user`;
   for (let n = 1; n < 50; n++) {
     const handle = n === 1 ? base : `${base}${n}`;
     const out = await reg(env, "/upsert", { id, handle }).catch(() => null);
     if (out && out.handle === handle) return handle;
   }
   return (user && user.handle) || base;
+}
+// Who may open the room "name", and whose it is. A free name belongs to nobody; a username (alone or in front of a
+// slash) belongs to that user, whose estate others may enter but not open; reserved names are official or closed.
+async function roomPlan(env, session, nameRaw) {
+  const name = normalizeRoom(nameRaw);
+  if (OFFICIAL[name]) return { name };
+  if (!validRoomName(name)) return { error: "Room names are 2 to 32 letters, digits or dashes; your own rooms are username/name." };
+  const role = await roleOf(env, session);
+  const mod = role === "admin" || role === "owner";
+  const [prefix, rest] = name.includes("/") ? name.split("/") : [null, name];
+  const mine = await handleOf(env, session);
+  const byHandle = async (h) => { const u = await reg(env, "/byhandle", { handle: h }).catch(() => null); return u && u.id ? u : null; };
+  if (prefix) {
+    if (prefix === "metacosmos") return { name };                                  // a room of its own under metacosmos
+    if (isReserved(prefix)) return mod ? { name, ownerId: session.id, owner: prefix } : { error: "That estate is reserved." };
+    if (prefix === mine) return { name, ownerId: session.id, owner: prefix };
+    const u = await byHandle(prefix);
+    if (u) return { name, ownerId: u.id, owner: prefix, onlyOwner: true };         // somebody else's estate: enter, not open
+    return { error: "No user is called that: a name in front of a slash belongs to that user." };
+  }
+  if (isReserved(rest)) return { error: "That name is reserved." };
+  if (rest === mine) return { name, ownerId: session.id, owner: rest };
+  const u = await byHandle(rest);
+  if (u) return { name, ownerId: u.id, owner: rest, onlyOwner: true };
+  return { name };                                                                  // a free name
 }
 async function handleOf(env, session) {
   if (!session) return "";
@@ -306,7 +333,7 @@ const app = {
           // The chat, over plain HTTP: the page uses these so a message never depends on the socket.
           // The three profile counts on their own: who is here, signed in and able to talk, by
           // interest, trust and verification. The Neocities button shows the same three numbers.
-          case "/api/chat/profiles": return json(await chatApi(env, "/profiles", { room: body.room || "lobby" }));
+          case "/api/chat/profiles": return json(await chatApi(env, "/profiles", { room: normalizeRoom(body.room) }));
           case "/api/chat/presence": {
             const who = me || body.viewer || null;
             const shown = body.show !== false;
@@ -314,16 +341,16 @@ const app = {
               // Asking who is here is itself proof of being here: a signed-in visitor shows up at once.
               const user = await reg(env, "/user", { id: who });
               const name = shownName(user, who);
-              await chatApi(env, "/name", { id: who, name, room: body.room || "lobby" });
+              await chatApi(env, "/name", { id: who, name, room: normalizeRoom(body.room) });
             }
             // The bits and the "may speak" flag go with the question, so the room can count by them.
             const profile = who ? await reg(env, "/user", { id: who }).catch(() => null) : null;
-            return json(await chatApi(env, "/presence", { room: body.room || "lobby", viewer: who,
+            return json(await chatApi(env, "/presence", { room: normalizeRoom(body.room), viewer: who,
               bits: profile ? Number(profile.bits || 0) : null,
               chatEnabled: profile ? profile.chatEnabled !== false : null }));
           }
           case "/api/chat/history": return json(await chatApi(env, "/history", {
-            room: body.room || "lobby", window: body.window || 3600,
+            room: normalizeRoom(body.room), window: body.window || 3600,
             // Two choices, not four: the order, and how much doubt to leave out.
             sort: body.sort === "significance" ? "significance" : "time",
             filter: ["none", "flags", "violation"].includes(body.filter) ? body.filter : "none",
@@ -331,7 +358,7 @@ const app = {
           case "/api/chat/post/anonymous": {
             // No account, so no one to ban: the gate judges the text twice before it is published.
             return json(await chatApi(env, "/post/anonymous", {
-              room: body.room || "lobby", text: body.text, name: body.name,
+              room: normalizeRoom(body.room), text: body.text, name: body.name,
             }));
           }
           case "/api/purge": {
@@ -362,7 +389,7 @@ const app = {
             }
             if (verdict && verdict.blocked) return json({ error: "That message was flagged and not posted." }, 422);
             const user = await reg(env, "/user", { id: session.id }).catch(() => null);
-            const out = await chatApi(env, "/post", { room: body.room || "lobby", text, author: session.id,
+            const out = await chatApi(env, "/post", { room: normalizeRoom(body.room), text, author: session.id,
               display: shownName(user, session.id), image: body.image || null, handles,
               flags: (verdict && verdict.bit) || 0, audience: audienceOf(parsed),
               ambition: Array.isArray(body.ambition) ? body.ambition.slice(0, 6) : [] });
@@ -376,7 +403,7 @@ const app = {
           // The numbers a "👤💬" button shows: new since you last looked, and since you last spoke.
           // No cookie needed: a page that has never signed in gets the plain total, and says so.
           case "/api/chat/since": {
-            return json(await chatApi(env, "/since", { room: body.room || "lobby",
+            return json(await chatApi(env, "/since", { room: normalizeRoom(body.room),
               viewer: session ? session.id : "", lastSeen: body.lastSeen || 0, lastMine: body.lastMine || 0 }));
           }
           case "/api/chat/since/mark": {
@@ -397,7 +424,7 @@ const app = {
           }
           case "/api/chat/feed": {
             const role = await roleOf(env, session);
-            const f = await chatApi(env, "/feed", { room: body.room || "lobby", window: body.window || 2592000,
+            const f = await chatApi(env, "/feed", { room: normalizeRoom(body.room), window: body.window || 2592000,
               viewer: session ? session.id : null, viewerHandle: session ? await handleOf(env, session) : "", viewerRole: role });
             if (f && Array.isArray(f.recent)) {
               const names = await liveNames(env, f.recent.map((m) => m.author));
@@ -411,6 +438,7 @@ const app = {
           case "/api/username": {
             if (!session) return json({ error: "sign in first" }, 401);
             const want = String(body.handle || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+            if (isReserved(want) && (await roleOf(env, session)) !== "owner") return json({ error: "That username is reserved." }, 403);
             if (want.length < 2) return json({ error: "A username is 2 to 24 letters, digits or dashes." }, 400);
             const out = await reg(env, "/upsert", { id: session.id, handle: want }).catch(() => null);
             if (!out || out.error || out.handle !== want) return json({ error: "That username is taken." }, 409);
@@ -420,7 +448,9 @@ const app = {
           case "/api/rooms": return json(await chatApi(env, "/room/list", {}));
           case "/api/room/create": {
             if (!session) return json({ error: "sign in first" }, 401);
-            const res = await chatApiRaw(env, "/room/create", { name: body.name, topic: body.topic, userId: session.id, handle: await handleOf(env, session) });
+            const plan = await roomPlan(env, session, body.name);
+            if (plan.error) return json({ error: plan.error }, 403);
+            const res = await chatApiRaw(env, "/room/create", { ...plan, topic: body.topic, userId: session.id });
             return json(await res.json().catch(() => ({ error: "not created" })), res.status);
           }
           case "/api/room/topic":
@@ -642,7 +672,7 @@ const app = {
             nameCache.delete(session.id);
             const saved = await reg(env, "/upsert", { id: session.id, display: name });
             if (!saved || saved.error) return json({ error: "The name could not be saved." }, 502);
-            await chatApi(env, "/name", { id: session.id, room: body.room || "lobby", name }).catch(() => null);
+            await chatApi(env, "/name", { id: session.id, room: normalizeRoom(body.room), name }).catch(() => null);
             return json({ ok: true, name });
           }
           case "/api/icon/save": {
@@ -668,7 +698,7 @@ const app = {
             if (verdict && verdict.blocked) return json({ error: "message flagged and not posted" }, 400);
             const meFull = await reg(env, "/user", { id: session.id });
             const saved = await chatApi(env, "/post", {
-              room: body.room || "lobby", body: text, author: session.id,
+              room: normalizeRoom(body.room), body: text, author: session.id,
               display: (meFull && (meFull.display || meFull.handle)) || session.id,
               flags: (verdict && verdict.bit) || 0,
             });
@@ -747,7 +777,7 @@ const app = {
           }
           // The archive: messages older than a day, in chunks a page can show.
           case "/api/archive": {
-            const raw = await chatApi(env, "/history", { room: body.room || "lobby", window: 30 * 86400, hideFlags: true });
+            const raw = await chatApi(env, "/history", { room: normalizeRoom(body.room), window: 30 * 86400, hideFlags: true });
             const list = Array.isArray(raw) ? raw : (raw.messages || []);
             const chunks = archiveChunks(list);
             const chunk = body.chunk ? chunks.find((c) => c.id === body.chunk) : chunks[0];

@@ -237,3 +237,43 @@ The `messages` table gains a nullable `audience` column (added on start, old row
   `src/spam.js apply()`), so those messages were never judged or flagged. Fixed.
 - Still open: moderation access to whispers only for reported messages; AI-kept room wiki; the metabot closing threatening
   private chats; the left pane.
+
+
+---
+
+# Iteration 11 — the side pane, names, advertised rooms
+
+## What was wrong
+The "+ New room" entry was a choice inside a menu; in the page it never opened a form for some people. It is gone: **Custom room…** is a
+button in the side pane, asks for a name, opens the room (free names are created on the spot) and switches to it.
+
+## Done
+- **Side pane** inside the same scroller as the conversation (one scrollbar for everything), bottom-aligned: *Channels* (least
+  important at the top, official rooms at the bottom, the busier of two equals lower), *Custom room…*, *People* (you first, then
+  registered users, the anonymous behind *See others*; the old strip above is hidden), and at the bottom the button that opens
+  and closes the pane: « Hide channels and users when open, » with hover text when collapsed. State is remembered; closed by default on phones.
+- **Official rooms** (`src/rooms.js`): `lobby` is shown as **Coffee**; `laegna` Laegna Coffee, `spireason` Coffee SpiReason,
+  `cosmos` Coffee Cosmos; gatherings `ai`, `science`, `spirituality`, `classic` (Classic Cosmos Gathering); `metacosmos` Metacosmos.
+  *My reading to confirm:* which Gathering is the "atheist" twin of which Coffee is not stated, so the three Coffees and the four
+  Gatherings are simply listed; the pairing and the rule "users who turn both on get Metacosmos as the common room" are not built.
+  `metacosmos/laegna` means `laegna` (same for the others); any other `metacosmos/x` is a room of its own.
+- **Reserved names** (usernames *and* rooms): the official names, `coffee`, `gathering`, roles (`admin`, `moderator`, `metabot`,
+  `system`…) and a few words (`laegos`, `chat`, `api`, `all`…); only the owner may take them. Add the list from the user folder to
+  `RESERVED` in `src/rooms.js` when it is settled.
+- **Who opens what:** `name` free → anyone opens it (open room, nobody owns it); `yourhandle` and `yourhandle/x` → yours;
+  `otherhandle` and `otherhandle/x` → their estate: you may enter an existing room, only they open new ones; reserved prefix →
+  only a moderator; `metacosmos/x` → open. Verified on the real Worker with three users.
+- **Advertised rooms:** a room's AD column also receives messages from the rooms it advertises (default: Metacosmos advertises
+  the four central rooms, the Coffees advertise Metacosmos), only *interesting* ones (picked, scored above zero, or marked
+  interesting by their author), one per author, four at a time, turning over every three hours. They never enter the CE column.
+  Per-room lists are stored (`room.ads`); an editor for them is not built.
+- Bug found: a new test file had overwritten the existing `tests/rooms.test.js`; restored, mine is `tests/roomnames.test.js` (80 tests).
+
+## Planned, from your message (not built)
+1. **Popularity and personal rooms list:** rooms several users keep chatting in appear first to those users, then to people who trust
+   or resemble them; for a reader with no flags the general basin (administrator bot, automatic and common bits) decides.
+2. **Rotation as a time fractal:** inside a period show a few messages from many people; over longer periods rotate which ones;
+   a person who marked one message gets it longer, one who marked many shares the time, one who marked one joke out of many
+   rotates. The present 3-hour, one-per-author, four-slot rotation is its first, plain form.
+3. **Moderation of abandoned open rooms** (hijack risk): an open room with no active people reverts to free; claiming needs a topic.
+4. Asking users to rename if they want rooms in their own name where it collides with a topic.

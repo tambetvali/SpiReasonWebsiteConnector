@@ -7,6 +7,7 @@
 const DurableObject = globalThis.DurableObject || class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } };
 import { FLAGS } from "./bits.js";
 import { canSee } from "./audience.js";
+import { OFFICIAL, DEFAULT_ADS, roomTitle } from "./rooms.js";
 import { AXES, roleWeight, views, rank, scoreOf, isInfo } from "./scores.js";
 
 const RINGS = [600, 3600, 21600, 86400];
@@ -60,6 +61,8 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
     // Rooms: "lobby" always exists. "name" is an open room (anyone sets its topic); "handle/name" belongs to that user,
     // who alone (or a moderator) sets its topic and removes it.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS room (name TEXT PRIMARY KEY, owner_id TEXT, owner TEXT, topic TEXT, created_at INTEGER)`);
+    try { this.sql.exec("ALTER TABLE room ADD COLUMN ads TEXT"); } catch { /* there */ }
+    try { this.sql.exec("ALTER TABLE room ADD COLUMN created_by TEXT"); } catch { /* there */ }
     // Roles given by the owner or by power users; the owner and the e-mail list live in the environment.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS role (user_id TEXT PRIMARY KEY, role TEXT, by TEXT, at INTEGER)`);
     try { this.sql.exec("ALTER TABLE presence ADD COLUMN human INTEGER DEFAULT 0"); } catch { /* there */ }
@@ -233,7 +236,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   }
 
   post({ room, author, display, body, flags = 0, image = null, handles = [], ambition = [], audience = null }) {
-    if (room !== "lobby" && !this.sql.exec("SELECT 1 FROM room WHERE name = ?", String(room)).toArray()[0]) return { error: "no such room" };
+    if (!OFFICIAL[room] && !this.sql.exec("SELECT 1 FROM room WHERE name = ?", String(room)).toArray()[0]) return { error: "no such room" };
     const text = String(body || "").slice(0, 4000);
     // A picture on its own is a message too: a clip with no caption is still something said.
     if (!text.trim() && !image) return { error: "empty message" };
@@ -296,7 +299,7 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
   // The feed: ALL messages in the window twice over, once in calendar order and once in priority
   // order. Priority orders; it never filters. Only a removed (malicious) message leaves, and only
   // for those who may not see it: administrators and the owner still do, marked.
-  feed(room, { window = 86400, viewer = null, viewerHandle = "", viewerRole = "visitor", limit = 200 } = {}) {
+  feed(room, { window = 86400, viewer = null, viewerHandle = "", viewerRole = "visitor", limit = 200, noAds = false } = {}) {
     const now = Date.now();
     const rows = this.sql.exec(
       "SELECT * FROM messages WHERE room = ? AND created_at > ? ORDER BY created_at DESC LIMIT ?",
@@ -333,7 +336,31 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
         rank: rank(v, authorScore, m.created_at, now, pickCount.get(m.id) || 0),
       });
     }
-    const priority = [...items].sort((x, y) => y.rank - x.rank || y.at - x.at);
+    let pool = [];
+    if (!noAds) {
+      // Advertised rooms: the messages somebody marked interesting, one per author, a few at a time, turning over
+      // every three hours so that others get their turn. They never enter the CE column.
+      const row = this.sql.exec("SELECT ads FROM room WHERE name = ?", room).toArray()[0];
+      let ads = DEFAULT_ADS[room] || [];
+      try { if (row && row.ads) ads = JSON.parse(row.ads); } catch { /* defaults */ }
+      for (const ad of ads.filter((a) => a !== room).slice(0, 6)) {
+        const sub = this.feed(ad, { window: 7 * 86400, viewer, viewerHandle, viewerRole, limit: 150, noAds: true });
+        const seen = new Set();
+        for (const it of sub.priority) {
+          const liked = (it.picks || 0) > 0 || it.scores.common.score > 0 || it.ambition.interesting;
+          if (!liked || it.info || it.removed || seen.has(it.author)) continue;
+          seen.add(it.author);
+          pool.push({ ...it, ad, adTitle: roomTitle(ad) });
+        }
+      }
+      pool.sort((x, y) => y.rank - x.rank);
+      if (pool.length > 4) {
+        const slot = Math.floor(now / (3 * 3600 * 1000));
+        const start = slot % pool.length;
+        pool = Array.from({ length: 4 }, (_, i) => pool[(start + i) % pool.length]);
+      }
+    }
+    const priority = [...items, ...pool].sort((x, y) => y.rank - x.rank || y.at - x.at);
     return { now, viewer, viewerRole, hidden, recent: items, priority };
   }
 
@@ -565,18 +592,24 @@ export class ChatRoom extends (globalThis.__ChatRoomBase || DurableObject) {
       }
       case "/mentions": return json(this.notifications(body.handle));
       case "/feed": return json(this.feed(body.room || "lobby", body));
-      case "/room/list": return json([{ name: "lobby", owner: null, topic: "" },
-        ...this.sql.exec("SELECT name, owner, topic FROM room ORDER BY created_at DESC LIMIT 200").toArray()]);
+      case "/room/list": {
+        const official = Object.entries(OFFICIAL).map(([name, o]) => ({ name, title: o.title, kind: o.kind, official: true, owner: null, topic: "" }));
+        const rows = this.sql.exec("SELECT name, owner, topic, created_at FROM room ORDER BY created_at DESC LIMIT 200").toArray()
+          .map((r) => ({ ...r, title: r.name, kind: r.owner ? "owned" : "free", official: false }));
+        // How lively each room is: messages in the last day, to put the busier free rooms nearer the bottom.
+        const since = Date.now() - 86400000;
+        const busy = new Map(this.sql.exec("SELECT room, COUNT(*) AS n FROM messages WHERE created_at > ? AND audience IS NULL GROUP BY room", since).toArray().map((r) => [r.room, Number(r.n)]));
+        return json([...official, ...rows].map((r) => ({ ...r, active: busy.get(r.name) || 0 })));
+      }
       case "/room/create": {
-        const name = String(body.name || "").toLowerCase().trim();
-        const owned = name.includes("/");
-        if (!/^[a-z0-9-]{2,24}\/[a-z0-9-]{1,32}$/.test(name) && !/^[a-z0-9-]{2,32}$/.test(name)) return json({ error: "Room names: letters, digits and dashes; your own rooms are username/name." }, 400);
-        if (name === "lobby") return json({ error: "That room exists." }, 409);
-        if (owned && (!body.handle || name.split("/")[0] !== String(body.handle).toLowerCase())) return json({ error: "A room with a username prefix needs that username, and it must be yours." }, 403);
-        if (this.sql.exec("SELECT 1 FROM room WHERE name = ?", name).toArray()[0]) return json({ error: "That room exists." }, 409);
-        this.sql.exec("INSERT INTO room (name, owner_id, owner, topic, created_at) VALUES (?, ?, ?, ?, ?)",
-          name, owned ? String(body.userId || "") : null, owned ? name.split("/")[0] : null, String(body.topic || "").slice(0, 200), Date.now());
-        return json({ ok: true, name });
+        // The route has already decided who may open what; this stores it. A name that exists is simply joined.
+        const name = String(body.name || "");
+        if (OFFICIAL[name]) return json({ ok: true, name, existed: true });
+        if (this.sql.exec("SELECT 1 FROM room WHERE name = ?", name).toArray()[0]) return json({ ok: true, name, existed: true });
+        if (body.onlyOwner) return json({ error: "Only the owner of this name opens its rooms." }, 403);
+        this.sql.exec("INSERT INTO room (name, owner_id, owner, topic, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+          name, body.ownerId || null, body.owner || null, String(body.topic || "").slice(0, 200), Date.now(), String(body.userId || ""));
+        return json({ ok: true, name, existed: false });
       }
       case "/room/topic": {
         const name = String(body.name || "");

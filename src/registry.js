@@ -401,6 +401,10 @@ export class Registry extends DurableObject {
       switch (url.pathname) {
         case "/ensure-bot": return json({ id: this.ensureBot() });
         case "/upsert": return json(this.upsertUser(body));
+        case "/byhandle": {
+          const row = this.sql.exec("SELECT id, handle, display FROM users WHERE handle = ?", String(body.handle || "").toLowerCase()).toArray()[0];
+          return json(row || { error: "not found" }, row ? 200 : 404);
+        }
         case "/user": return json(this.getUser(body.id) || { error: "not found" }, body.id ? 200 : 404);
         // The password hash for an address. It never leaves this Durable Object with the user record,
         // so a catalog listing can never carry it.

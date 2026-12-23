@@ -54,14 +54,25 @@
   html.sz-low:not(.framed), html.sz-low:not(.framed) body { height: 240px; }
   html.sz-long .pane .col { max-height: none; }
   :root { --ochre: #8F6700; }
-  #scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; overflow-anchor: auto; background: var(--paper); }
+  #scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: row; align-items: stretch; overflow-anchor: auto; background: var(--paper); }
+  #mainCol { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  #here { display: none !important; }
+  #side { flex: 0 0 196px; align-self: flex-end; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border-right: 1px solid var(--line); font-size: 12px; background: var(--paper); }
+  #side.closed { flex-basis: 30px; padding: 4px 2px; } #side.closed > *:not(#sideToggle) { display: none !important; }
+  #side h5 { margin: 6px 0 2px; font-size: 11px; opacity: .6; text-transform: uppercase; letter-spacing: .04em; }
+  #side button.room { text-align: left; border-radius: 6px; padding: 2px 6px; display: flex; justify-content: space-between; gap: 4px; }
+  #side button.room.on { background: var(--accent); color: #fff; } #side button.room .n { opacity: .7; font-size: 11px; }
+  #side button.room.official { font-weight: 600; } #side button.room.meta { border: 1px solid var(--accent); }
+  #side .custom { border-style: dashed; } #side input { width: 100%; font-size: 12px; }
+  #sideUsers { display: flex; flex-direction: column; gap: 2px; } #sideUsers .one { border: 0; padding: 0 4px; } #sideUsers .one.me { font-weight: 700; }
+  #sideToggle { margin-top: 6px; font-size: 11px; border-radius: 999px; }
   #log { overflow: visible !important; flex: 0 0 auto !important; margin-top: auto; }
   .pane.two { align-items: end; }
   .pane .col { max-height: none !important; overflow: visible !important; }
   .pane section h4 { position: sticky; top: 30px; z-index: 1; background: var(--paper); margin: 0; padding: 4px 0; }
   button.showmore { font-size: 11px; padding: 0 10px; border-radius: 999px; margin: 2px 0; }
-  #scroller > #say, #scroller > #signin { display: contents; }
-  #scroller > #say[hidden], #scroller > #signin[hidden] { display: none !important; }
+  #mainCol > #say, #mainCol > #signin { display: contents; }
+  #mainCol > #say[hidden], #mainCol > #signin[hidden] { display: none !important; }
   .inputrow { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px 10px;
     background: var(--paper); border-top: 1px solid var(--line); }
   .inputrow textarea, .inputrow #signinForm { flex: 1 1 auto; min-width: 0; } .inputrow #signinForm { display: flex; gap: 6px; }
@@ -312,16 +323,19 @@
     const box = document.createElement("div");
     box.id = "scroller";
     log.parentNode.insertBefore(box, log);
-    box.appendChild(log);
+    const main = document.createElement("div"); main.id = "mainCol";
+    const side = document.createElement("aside"); side.id = "side";
+    box.appendChild(side); box.appendChild(main);
+    main.appendChild(log);
     const say = $("#say"), sign = $("#signin"), me = $("#meRow");
     const row = document.createElement("div"); row.className = "inputrow";
     for (const id of ["myAvatar", "myNameText", "body", "sendBtn", "profileLink", "linksLink", "fsBtn"]) { const el = $("#" + id); if (el) row.appendChild(el); }
     if (say) say.appendChild(row);
     const row2 = document.createElement("div"); row2.className = "inputrow";
     const form = $("#signinForm"); if (form && sign) { row2.appendChild(form); sign.appendChild(row2); }
-    if (me) box.appendChild(me);
-    if (say) box.appendChild(say);
-    if (sign) box.appendChild(sign);
+    if (me) main.appendChild(me);
+    if (say) main.appendChild(say);
+    if (sign) main.appendChild(sign);
     // The name row opens with a click on your name or picture, and closes when you are done.
     const toggle = () => { if (identity.user && $("#meRow")) $("#meRow").classList.toggle("open"); };
     $("#myAvatar").addEventListener("click", toggle); $("#myNameText").addEventListener("click", toggle);
@@ -357,10 +371,7 @@
     log.querySelector(".tabs").insertBefore(sizes, log.querySelector(".roleNote"));
     for (const b of sizes.querySelectorAll("button")) b.onclick = () => setSize(b.dataset.size);
     setSize(localStorage.getItem("laegos.size") || "standard", true);
-    // Rooms: a menu in the tab bar, a line under it with the topic and what you may do with this room.
-    const sel = document.createElement("select"); sel.id = "roomSel"; sel.title = "Rooms";
-    log.querySelector(".tabs").insertBefore(sel, log.querySelector(".sizes"));
-    sel.onchange = () => { if (sel.value === "__new") { showNewRoom(); paintRooms(); } else switchRoom(sel.value); };
+    // Rooms live in the side pane; under the tabs a line holds the topic and what you may do with this room.
     const bar = document.createElement("div"); bar.id = "roomBar";
     log.querySelector(".tabs").after(bar);
     paintRooms(); refreshRooms();
@@ -382,23 +393,60 @@
     ws = null; connect();
     roomMode = ""; paintRooms(); repaintLog(true); refreshFeed(true);
   }
-  function showNewRoom() { roomMode = "new"; }
-  function paintRooms() {
-    const sel = $("#roomSel"), bar = $("#roomBar");
-    if (!sel || !bar) return;
+  let customOpen = false, customNote = "";
+  const KIND_ORDER = { free: 0, owned: 1, gathering: 2, coffee: 3, meta: 4 };
+  function sideOpen() { const v = localStorage.getItem("laegos.pane"); return v ? v === "open" : window.innerWidth >= 700; }
+  function paintSide() {
+    const side = $("#side");
+    if (!side) return;
     const cur = currentRoom();
-    const opts = rooms.map((r) => `<option value="${escapeHtml(r.name)}"${r.name === cur ? " selected" : ""}>${r.name === "lobby" ? "Lobby" : escapeHtml(r.name)}</option>`).join("") +
-      (rooms.some((r) => r.name === cur) ? "" : `<option value="${escapeHtml(cur)}" selected>${escapeHtml(cur)}</option>`) + `<option value="__new">+ New room…</option>`;
-    if (sel.innerHTML !== opts) sel.innerHTML = opts;
-    const room = rooms.find((r) => r.name === cur) || { name: cur, topic: "" };
+    const open = sideOpen();
+    // The most important rooms at the bottom, nearest the writing line; the busier of two equals lower still.
+    const list = rooms.slice().sort((x, y) => (KIND_ORDER[x.kind] ?? 0) - (KIND_ORDER[y.kind] ?? 0) || (x.active || 0) - (y.active || 0));
+    if (!list.some((r) => r.name === cur)) list.unshift({ name: cur, title: cur, kind: "free", active: 0 });
+    const html = `<h5>Channels</h5>` + list.map((r) =>
+      `<button type="button" class="room ${r.name === cur ? "on" : ""} ${r.official ? "official" : ""} ${r.kind === "meta" ? "meta" : ""}" data-room="${escapeHtml(r.name)}" title="${escapeHtml(r.title || r.name)}">` +
+      `<span>${escapeHtml(r.title || r.name)}</span>${r.active ? `<span class="n">${r.active}</span>` : ""}</button>`).join("") +
+      (customOpen ? `<input id="customName" maxlength="57" placeholder="any name, or username/name" /> <button type="button" id="customGo">Open</button> <button type="button" id="customCancel">Cancel</button> <span id="customNote">${escapeHtml(customNote)}</span>`
+        : `<button type="button" class="room custom" id="customOpen">Custom room…</button>`) +
+      `<h5>People</h5><div id="sideUsers"></div>` +
+      `<button type="button" id="sideToggle" title="${open ? "Hide channels and users" : "Show channels and users"}">${open ? "« Hide channels and users" : "»"}</button>`;
+    if (side.dataset.html !== html) {
+      const keepUsers = $("#sideUsers") ? $("#sideUsers").innerHTML : "";
+      side.dataset.html = html; side.innerHTML = html;
+      const u = $("#sideUsers"); if (u && keepUsers) u.innerHTML = keepUsers;
+      for (const b of side.querySelectorAll("button.room[data-room]")) b.onclick = () => switchRoom(b.dataset.room);
+      const on = (id, f) => { const e = $("#" + id); if (e) e.onclick = f; };
+      on("customOpen", () => { customOpen = true; customNote = ""; paintSide(); const i = $("#customName"); if (i) i.focus(); });
+      on("customCancel", () => { customOpen = false; paintSide(); });
+      on("customGo", openCustom);
+      const i = $("#customName"); if (i) i.addEventListener("keydown", (e) => { if (e.key === "Enter") openCustom(); });
+      on("sideToggle", () => { try { localStorage.setItem("laegos.pane", sideOpen() ? "closed" : "open"); } catch { /* none */ } side.dataset.html = ""; paintSide(); });
+    }
+    side.classList.toggle("closed", !open);
+  }
+  async function openCustom() {
+    const name = ($("#customName").value || "").trim().toLowerCase();
+    if (!name) return;
+    if (!identity.user) { customNote = "Sign in to open a room."; lastSide(); return; }
+    const res = await post("/api/room/create", { name }); const d = await res.json().catch(() => ({}));
+    if (!res.ok) { customNote = d.error || "Not opened."; lastSide(); return; }
+    customOpen = false; customNote = "";
+    await refreshRooms(); switchRoom(d.name || name);
+  }
+  function lastSide() { const s = $("#side"); if (s) s.dataset.html = ""; paintSide(); }
+  function paintRooms() {
+    const bar = $("#roomBar");
+    if (!bar) return;
+    paintSide();
+    const cur = currentRoom();
+    const room = rooms.find((r) => r.name === cur) || { name: cur, topic: "", title: cur };
     let html;
-    if (roomMode === "new") {
-      html = `<input id="newRoom" maxlength="57" placeholder="name, or username/name for your own room" /> <button type="button" id="newRoomGo">Create</button> <button type="button" id="roomCancel">Cancel</button> <span id="roomNote"></span>`;
-    } else if (roomMode === "topic") {
+    if (roomMode === "topic") {
       html = `<input id="topicIn" maxlength="200" value="${escapeHtml(room.topic || "")}" /> <button type="button" id="topicSave">Save topic</button> <button type="button" id="roomCancel">Cancel</button> <span id="roomNote"></span>`;
     } else {
-      html = (room.topic ? `<span class="topic">${escapeHtml(room.topic)}</span> ` : "") +
-        (identity.user && cur !== "lobby" ? `<button type="button" id="topicEdit">Edit topic</button> <button type="button" id="roomDel">Remove room</button> ` : "") +
+      html = `<b>${escapeHtml(room.title || cur)}</b> ` + (room.topic ? `<span class="topic">${escapeHtml(room.topic)}</span> ` : "") +
+        (identity.user && !room.official ? `<button type="button" id="topicEdit">Edit topic</button> <button type="button" id="roomDel">Remove room</button> ` : "") +
         (cur !== "lobby" ? `<button type="button" id="roomLink">Copy link</button>` : "");
     }
     if (bar.dataset.html !== html) {
@@ -408,13 +456,6 @@
       on("roomCancel", () => { roomMode = ""; paintRooms(); });
       on("topicEdit", () => { roomMode = "topic"; paintRooms(); });
       on("roomLink", () => { navigator.clipboard && navigator.clipboard.writeText(location.origin + "/chat?room=" + encodeURIComponent(cur)).then(() => flash("Link copied.")).catch(() => flash(location.origin + "/chat?room=" + cur)); });
-      on("newRoomGo", async () => {
-        if (!identity.user) { say("Sign in first."); return; }
-        const name = $("#newRoom").value.trim().toLowerCase();
-        const res = await post("/api/room/create", { name }); const d = await res.json().catch(() => ({}));
-        if (!res.ok) { say(d.error || "Not created."); return; }
-        await refreshRooms(); switchRoom(name);
-      });
       on("topicSave", async () => {
         const res = await post("/api/room/topic", { name: cur, topic: $("#topicIn").value }); const d = await res.json().catch(() => ({}));
         if (!res.ok) { say(d.error || "Not saved."); return; }
@@ -856,7 +897,7 @@
   const askedRender = window.renderPresence;
   window.renderPresence = function (p) {
     const out = askedRender && askedRender.apply(this, arguments);
-    const here = $("#here");
+    const here = $("#sideUsers");
     if (here && p) {
       const online = p.online || [];
       const named = online.filter((o) => !o.anonymous);
